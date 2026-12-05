@@ -1,23 +1,33 @@
-"""Small, reusable learning-analytics helpers.
+"""Learning analytics from first-party records only.
 
-The application records only purposeful learning events (resource study,
-downloads and AI requests).  These helpers aggregate that first-party data
-for the student and lecturer dashboards without tracking browser behaviour.
+Every figure comes from rows the application recorded: resource views,
+downloads, learning events and questions sent to lecturers. Nothing is
+estimated or scored. Queries use grouped counts so pages stay fast with
+hundreds of modules. Private study-assistant chats are never read here:
+lecturers see only a count of study-assistant questions per module.
 """
 
-from collections import Counter
-from datetime import datetime, timedelta, timezone
+from __future__ import annotations
+
+import csv
+import io
+from collections import Counter, defaultdict
+from datetime import date, datetime, timedelta, timezone
+
+from sqlalchemy import case, exists, func
 
 from biblion.extensions import db
 from biblion.models import (
-    utcnow_naive, LearningEvent, ResourceView, Topic, AIAnswerFeedback, AIMessage, AIConversation,
-    AcademicQuestion, Resource, User, Module, Semester, NtaLevel, Programme,
+    utcnow_naive, LearningEvent, ResourceView, Download, Topic, AcademicQuestion, Resource, User,
+    Module, Semester, NtaLevel, Programme, Department, LecturerAssignment,
 )
+
+QUESTION_EVENTS = ("academic_ai_question", "lecturer_question")
 
 
 def utcnow():
     # SQLite returns naive datetimes for this project, so analytics uses the
-    # same representation for safe Python-side date comparisons.
+    # same representation for safe comparisons.
     return utcnow_naive()
 
 
@@ -43,210 +53,342 @@ def _day_key(value):
     return value.astimezone(timezone.utc).date().isoformat() if value.tzinfo else value.date().isoformat()
 
 
-def student_insights(student_id, module):
-    """Return presentation-ready, privacy-safe personal metrics for one module."""
+def _date_key(value):
+    """Normalise ``func.date()`` output: a string on SQLite, a date on Postgres."""
+    if isinstance(value, (date, datetime)):
+        return value.isoformat()[:10]
+    return str(value or "")[:10]
+
+
+def _since(days):
     today = utcnow().date()
-    # SQLite returns naive datetimes in this application, so use a naive
-    # boundary for safe comparison while retaining UTC-only date semantics.
-    start = datetime.combine(today - timedelta(days=27), datetime.min.time())
-    events = (LearningEvent.query.filter(
-        LearningEvent.student_id == student_id,
-        LearningEvent.module_id == module.id,
-    ).order_by(LearningEvent.created_at.desc()).all())
-    recent = [e for e in events if e.created_at >= start]
-    views = (ResourceView.query.join(Resource)
-             .filter(ResourceView.student_id == student_id, Resource.module_id == module.id)
-             .all())
-    topics = Topic.query.filter_by(
-        module_id=module.id, is_published=True
-    ).order_by(Topic.display_order, Topic.id).all()
-    topic_counts = Counter(e.topic_id for e in events if e.topic_id)
-    question_count = sum(
-        1 for e in events
-        if e.event_type in {"academic_ai_question", "lecturer_question"}
-    )
-    days = {_day_key(e.created_at) for e in events if e.qualifies_for_streak}
+    return today, datetime.combine(today - timedelta(days=days - 1), datetime.min.time())
 
-    # Build a compact 28-day timeline and a four-week heat map row.
-    daily = Counter(_day_key(e.created_at) for e in recent)
-    timeline = []
-    for offset in range(27, -1, -1):
-        day = today - timedelta(days=offset)
-        timeline.append({"label": day.strftime("%d %b"), "count": daily.get(day.isoformat(), 0)})
-    max_daily = max([item["count"] for item in timeline] or [1])
-    for item in timeline:
-        item["height"] = max(6, round(item["count"] / max_daily * 100)) if item["count"] else 4
-        item["intensity"] = min(4, item["count"])
-    for index, item in enumerate(timeline):
-        item["chart_x"] = round(index / max(1, len(timeline) - 1) * 100, 2)
-        item["chart_y"] = 94 if not item["count"] else round(94 - (item["count"] / max_daily * 78), 2)
 
-    # Streak is intentionally based on dates with deliberate study actions.
-    streak = 0
-    cursor = today
-    while cursor.isoformat() in days:
-        streak += 1
-        cursor -= timedelta(days=1)
+def activity_series(per_day, days, *, today=None):
+    """Turn ``{"YYYY-MM-DD": count}`` into chart points.
 
-    topic_progress = []
-    for topic in topics:
-        actions = topic_counts.get(topic.id, 0)
-        # Four meaningful interactions signals a complete self-study pass;
-        # it is a transparent engagement signal, not a graded mark.
-        percent = min(100, actions * 25)
-        topic_progress.append({"topic": topic, "actions": actions, "percent": percent})
+    Up to 31 days: one point per day. Longer periods: one point per week
+    (seven days ending on the label date), so a phone still shows readable
+    columns.
+    """
+    today = today or utcnow().date()
+    dates = [today - timedelta(days=offset) for offset in range(days - 1, -1, -1)]
+    if days <= 31:
+        return [{"label": d.strftime("%d %b"), "value": per_day.get(d.isoformat(), 0)} for d in dates]
+    points = []
+    # Group from the most recent day backwards so the last column is complete.
+    for end in range(len(dates), 0, -7):
+        chunk = dates[max(0, end - 7):end]
+        points.append({
+            "label": f"{chunk[0].strftime('%d %b')} – {chunk[-1].strftime('%d %b')}",
+            "value": sum(per_day.get(d.isoformat(), 0) for d in chunk),
+        })
+    return list(reversed(points))
 
-    total_minutes = sum(e.duration_minutes for e in events)
-    active_days = len(days)
-    completed = sum(1 for item in topic_progress if item["percent"] >= 100)
-    mastery = round(min(100, (completed / max(1, len(topics))) * 45 + min(total_minutes, 180) / 180 * 35 + min(question_count, 12) / 12 * 20))
-    weak_topics = sorted(topic_progress, key=lambda item: (item["actions"], item["topic"].display_order))[:2]
-    next_topic = next((item for item in topic_progress if item["percent"] < 100), None)
-    activity_counts = {
-        "study": sum(
-            1 for event in recent
-            if event.event_type in {"resource_study_qualified", "topic_study"}
-        ),
-        "ai": sum(1 for event in recent if event.event_type == "academic_ai_question"),
-        "downloads": sum(1 for event in recent if event.event_type == "resource_download"),
-    }
-    activity_total = sum(activity_counts.values())
-    activity_breakdown = [
-        {
-            "key": key, "label": label, "count": count,
-            "percent": round(count / activity_total * 100) if activity_total else 0,
-        }
-        for key, label, count in (
-            ("study", "Focused study", activity_counts["study"]),
-            ("ai", "AI support", activity_counts["ai"]),
-            ("downloads", "Downloads", activity_counts["downloads"]),
-        )
-    ]
+
+# ---------------------------------------------------------------------------
+# Student: plain coverage of one module
+# ---------------------------------------------------------------------------
+
+def student_insights(student_id, module, *, days=28):
+    """What one student has opened in one module, and their recent activity."""
+    today, start = _since(days)
+    topics = (Topic.query.filter_by(module_id=module.id, is_published=True)
+              .order_by(Topic.display_order, Topic.id).all())
+    topic_ids = [topic.id for topic in topics]
+
+    topic_actions = Counter()
+    if topic_ids:
+        topic_actions.update(dict(
+            db.session.query(LearningEvent.topic_id, func.count(LearningEvent.id))
+            .filter(LearningEvent.student_id == student_id, LearningEvent.module_id == module.id,
+                    LearningEvent.topic_id.in_(topic_ids))
+            .group_by(LearningEvent.topic_id).all()))
+        topic_actions.update(dict(
+            db.session.query(Resource.topic_id, func.count(ResourceView.id))
+            .join(ResourceView, ResourceView.resource_id == Resource.id)
+            .filter(ResourceView.student_id == student_id, Resource.topic_id.in_(topic_ids))
+            .group_by(Resource.topic_id).all()))
+    topic_rows = [{"topic": t, "actions": topic_actions.get(t.id, 0),
+                   "opened": topic_actions.get(t.id, 0) > 0} for t in topics]
+
+    files_total = (Resource.query.filter_by(module_id=module.id, verification_status="verified").count())
+    files_opened = (db.session.query(func.count(func.distinct(ResourceView.resource_id)))
+                    .join(Resource, Resource.id == ResourceView.resource_id)
+                    .filter(ResourceView.student_id == student_id, Resource.module_id == module.id,
+                            Resource.verification_status == "verified")
+                    .scalar() or 0)
+    downloads = (db.session.query(func.count(Download.id))
+                 .join(Resource, Resource.id == Download.resource_id)
+                 .filter(Download.student_id == student_id, Resource.module_id == module.id)
+                 .scalar() or 0)
+    questions, minutes = (db.session.query(
+        func.coalesce(func.sum(case((LearningEvent.event_type.in_(QUESTION_EVENTS), 1), else_=0)), 0),
+        func.coalesce(func.sum(LearningEvent.duration_minutes), 0),
+    ).filter(LearningEvent.student_id == student_id, LearningEvent.module_id == module.id).one())
+
+    per_day = Counter()
+    for day, count in (db.session.query(func.date(LearningEvent.created_at), func.count(LearningEvent.id))
+                       .filter(LearningEvent.student_id == student_id, LearningEvent.module_id == module.id,
+                               LearningEvent.created_at >= start)
+                       .group_by(func.date(LearningEvent.created_at)).all()):
+        per_day[_date_key(day)] += count
+    for day, count in (db.session.query(func.date(ResourceView.viewed_at), func.count(ResourceView.id))
+                       .join(Resource, Resource.id == ResourceView.resource_id)
+                       .filter(ResourceView.student_id == student_id, Resource.module_id == module.id,
+                               ResourceView.viewed_at >= start)
+                       .group_by(func.date(ResourceView.viewed_at)).all()):
+        per_day[_date_key(day)] += count
 
     return {
-        "events": events,
-        "total_minutes": total_minutes,
-        "active_days": active_days,
-        "streak": streak,
-        "questions": question_count,
-        "resources_viewed": len({view.resource_id for view in views}),
-        "downloads": sum(1 for event in events if event.event_type == "resource_download"),
-        "mastery": mastery,
-        "completed_topics": completed,
-        "topic_progress": topic_progress,
-        "weak_topics": weak_topics,
-        "next_topic": next_topic,
-        "timeline": timeline,
-        "activity_breakdown": activity_breakdown,
-        "recent_actions": events[:6],
+        "days": days,
+        "topic_rows": topic_rows,
+        "topics_total": len(topics),
+        "topics_opened": sum(1 for row in topic_rows if row["opened"]),
+        "next_topic": next((row["topic"] for row in topic_rows if not row["opened"]), None),
+        "files_total": files_total,
+        "files_opened": min(files_opened, files_total),
+        "downloads": downloads,
+        "questions": int(questions or 0),
+        "minutes": int(minutes or 0),
+        "activity": activity_series(per_day, days, today=today),
+        "activity_total": sum(per_day.values()),
+        "active_days": sum(1 for value in per_day.values() if value),
     }
+
+
+# ---------------------------------------------------------------------------
+# Lecturer: their module and their own files
+# ---------------------------------------------------------------------------
+
+def file_stats(resource_ids, *, since=None):
+    """Views, distinct viewers and downloads per resource, in three grouped queries."""
+    stats = {rid: {"views": 0, "viewers": 0, "downloads": 0} for rid in resource_ids}
+    if not resource_ids:
+        return stats
+    views = (db.session.query(ResourceView.resource_id, func.count(ResourceView.id),
+                              func.count(func.distinct(ResourceView.student_id)))
+             .filter(ResourceView.resource_id.in_(resource_ids)))
+    downloads = (db.session.query(Download.resource_id, func.count(Download.id))
+                 .filter(Download.resource_id.in_(resource_ids)))
+    if since is not None:
+        views = views.filter(ResourceView.viewed_at >= since)
+        downloads = downloads.filter(Download.downloaded_at >= since)
+    for rid, count, viewers in views.group_by(ResourceView.resource_id).all():
+        stats[rid].update(views=count, viewers=viewers)
+    for rid, count in downloads.group_by(Download.resource_id).all():
+        stats[rid]["downloads"] = count
+    return stats
+
+
+def lecturer_file_stats(lecturer_id, module_ids=None, *, since=None):
+    """``file_stats`` for files this lecturer uploaded (never anyone else's)."""
+    query = db.session.query(Resource.id).filter(Resource.uploaded_by_id == lecturer_id)
+    if module_ids is not None:
+        query = query.filter(Resource.module_id.in_(list(module_ids) or [-1]))
+    return file_stats([row[0] for row in query.all()], since=since)
 
 
 def lecturer_insights(module, *, lecturer_id=None, days=30):
-    """Aggregate module learning activity for a lecturer's assigned workspace."""
-    since = utcnow() - timedelta(days=days - 1)
-    events = (LearningEvent.query.filter(
-        LearningEvent.module_id == module.id,
-        LearningEvent.created_at >= since,
-    ).order_by(LearningEvent.created_at.desc()).all())
-    all_events = LearningEvent.query.filter_by(module_id=module.id).all()
-    enrolled_ids = {
-        student.id for student in User.query.filter_by(
-            role="student", semester_id=module.semester_id, is_active_account=True
-        ).all()
-    }
-    all_views = (ResourceView.query.join(Resource)
-                 .filter(Resource.module_id == module.id).all())
-    recent_views = [view for view in all_views if view.viewed_at >= since]
-    topics = Topic.query.filter_by(
-        module_id=module.id, is_published=True
-    ).order_by(Topic.display_order, Topic.id).all()
-    student_ids = {e.student_id for e in all_events} | {view.student_id for view in all_views}
-    active_ids = {e.student_id for e in events} | {view.student_id for view in recent_views}
-    active_ids &= enrolled_ids or active_ids
-    by_day = Counter(_day_key(e.created_at) for e in events)
-    minutes_by_day = Counter()
-    for event in events:
-        minutes_by_day[_day_key(event.created_at)] += event.duration_minutes
+    """Aggregate, privacy-safe activity for one module a lecturer teaches."""
+    today, since = _since(days)
+    enrolled_ids = {row[0] for row in db.session.query(User.id).filter(
+        User.role == "student", User.semester_id == module.semester_id, User.is_active_account.is_(True))}
 
-    timeline = []
-    for offset in range(days - 1, -1, -1):
-        day = utcnow().date() - timedelta(days=offset)
-        timeline.append({
-            "label": day.strftime("%d %b"),
-            "students": by_day.get(day.isoformat(), 0),
-            "minutes": minutes_by_day.get(day.isoformat(), 0),
-        })
-    max_students = max([x["students"] for x in timeline] or [1])
-    for point in timeline:
-        point["height"] = max(5, round(point["students"] / max_students * 100)) if point["students"] else 4
+    # Distinct students per day, from learning events and resource views.
+    daily_students = defaultdict(set)
+    for day, student_id in (db.session.query(func.date(LearningEvent.created_at), LearningEvent.student_id)
+                            .filter(LearningEvent.module_id == module.id, LearningEvent.created_at >= since)
+                            .distinct().all()):
+        daily_students[_date_key(day)].add(student_id)
+    for day, student_id in (db.session.query(func.date(ResourceView.viewed_at), ResourceView.student_id)
+                            .join(Resource, Resource.id == ResourceView.resource_id)
+                            .filter(Resource.module_id == module.id, ResourceView.viewed_at >= since)
+                            .distinct().all()):
+        daily_students[_date_key(day)].add(student_id)
+    active_ids = set().union(*daily_students.values()) if daily_students else set()
+    if enrolled_ids:
+        active_ids &= enrolled_ids
+    enrolled = len(enrolled_ids)
 
-    topic_events = Counter(e.topic_id for e in all_events if e.topic_id)
-    topic_rows = [{"topic": topic, "actions": topic_events.get(topic.id, 0)} for topic in topics]
-    most_studied = sorted(topic_rows, key=lambda x: x["actions"], reverse=True)[:4]
-    least_studied = sorted(topic_rows, key=lambda x: x["actions"])[:4]
-    # Exact AI prompts are private to the student. Lecturer-facing patterns
-    # come only from questions deliberately submitted to that lecturer.
-    question_query = AcademicQuestion.query.filter_by(module_id=module.id)
+    topics = (Topic.query.filter_by(module_id=module.id, is_published=True)
+              .order_by(Topic.display_order, Topic.id).all())
+    topic_actions = Counter(dict(
+        db.session.query(LearningEvent.topic_id, func.count(LearningEvent.id))
+        .filter(LearningEvent.module_id == module.id, LearningEvent.topic_id.isnot(None),
+                LearningEvent.created_at >= since)
+        .group_by(LearningEvent.topic_id).all()))
+    topic_actions.update(dict(
+        db.session.query(Resource.topic_id, func.count(ResourceView.id))
+        .join(ResourceView, ResourceView.resource_id == Resource.id)
+        .filter(Resource.module_id == module.id, Resource.topic_id.isnot(None),
+                ResourceView.viewed_at >= since)
+        .group_by(Resource.topic_id).all()))
+    topic_rows = [{"topic": t, "actions": topic_actions.get(t.id, 0)} for t in topics]
+
+    # Questions deliberately sent to this lecturer, grouped by topic (or the
+    # subject line when no topic was chosen). Study-assistant chats are only
+    # counted, never read.
+    label = func.coalesce(Topic.title, AcademicQuestion.subject)
+    question_query = (db.session.query(label, func.count(AcademicQuestion.id))
+                      .select_from(AcademicQuestion)
+                      .outerjoin(Topic, Topic.id == AcademicQuestion.topic_id)
+                      .filter(AcademicQuestion.module_id == module.id, AcademicQuestion.created_at >= since))
     if lecturer_id:
-        question_query = question_query.filter_by(lecturer_id=lecturer_id)
-    private_questions = question_query.all()
-    question_topics = Counter(
-        question.topic.title if question.topic else question.subject
-        for question in private_questions
-    )
-    repeated_questions = question_topics.most_common(4)
-    enrolled = len(enrolled_ids) or len(student_ids)
-    at_risk = max(0, enrolled - len(active_ids))
-    resources_total = Resource.query.filter_by(module_id=module.id).count()
-    resources_opened = len({view.resource_id for view in all_views})
-    resource_counts = Counter(view.resource_id for view in all_views)
-    resource_lookup = {view.resource_id: view.resource for view in all_views}
-    popular_resources = sorted(
-        [
-            {"resource": resource_lookup[resource_id], "views": count}
-            for resource_id, count in resource_counts.items()
-            if resource_lookup.get(resource_id) is not None
-        ],
-        key=lambda item: item["views"], reverse=True,
-    )[:4]
-    active_days = len({_day_key(event.created_at) for event in events} | {
-        _day_key(view.viewed_at) for view in recent_views
-    })
-    feedback_rows = (AIAnswerFeedback.query.join(AIMessage).join(AIConversation)
-                     .filter(AIConversation.module_id == module.id).all())
-    ratings = [row.rating for row in feedback_rows if row.rating]
+        question_query = question_query.filter(AcademicQuestion.lecturer_id == lecturer_id)
+    asked = question_query.group_by(label).order_by(func.count(AcademicQuestion.id).desc(), label).all()
+    assistant_questions = (db.session.query(func.count(LearningEvent.id))
+                           .filter(LearningEvent.module_id == module.id,
+                                   LearningEvent.event_type == "academic_ai_question",
+                                   LearningEvent.created_at >= since).scalar() or 0)
 
+    files = []
+    if lecturer_id:
+        own = (Resource.query.filter_by(module_id=module.id, uploaded_by_id=lecturer_id)
+               .order_by(Resource.created_at.desc()).all())
+        stats = file_stats([r.id for r in own], since=since)
+        files = sorted(({"resource": r, **stats[r.id]} for r in own),
+                       key=lambda row: (-row["views"], -row["downloads"], row["resource"].title.lower()))
+
+    per_day = {day: len(ids) for day, ids in daily_students.items()}
     return {
+        "days": days,
         "enrolled": enrolled,
         "active": len(active_ids),
-        "at_risk": at_risk,
-        "engagement_rate": round((len(active_ids) / enrolled) * 100) if enrolled else 0,
-        "study_minutes": sum(e.duration_minutes for e in events),
-        "average_study_minutes": round(sum(e.duration_minutes for e in events) / max(1, len(active_ids))),
-        "resource_adoption": round((resources_opened / resources_total) * 100) if resources_total else 0,
-        "active_days": active_days,
-        "topic_coverage": round((len({event.topic_id for event in all_events if event.topic_id}) / len(topics)) * 100) if topics else 0,
-        "questions": len(private_questions),
-        "average_rating": round(sum(ratings) / len(ratings), 1) if ratings else None,
-        "unclear_answers": sum(1 for row in feedback_rows if row.is_unclear),
-        "timeline": timeline,
-        "most_studied": most_studied,
-        "least_studied": least_studied,
-        "repeated_questions": repeated_questions,
+        "not_active": max(0, enrolled - len(active_ids)),
+        "engagement_rate": round(len(active_ids) / enrolled * 100) if enrolled else 0,
+        "activity": activity_series(per_day, days, today=today),
+        "has_activity": bool(per_day),
         "topic_rows": topic_rows,
-        "popular_resources": popular_resources,
-        "events": events,
+        "topics_total": len(topics),
+        "topics_opened": sum(1 for row in topic_rows if row["actions"]),
+        "active_topics": [(row["topic"].title, row["actions"]) for row in
+                          sorted(topic_rows, key=lambda x: -x["actions"]) if row["actions"]],
+        "most_studied": sorted(topic_rows, key=lambda x: -x["actions"])[:4],
+        "least_studied": sorted(topic_rows, key=lambda x: x["actions"])[:4],
+        "repeated_questions": asked[:6],
+        "questions": sum(count for _, count in asked),
+        "assistant_questions": assistant_questions,
+        "files": files,
+        "file_views": sum(row["views"] for row in files),
+        "file_downloads": sum(row["downloads"] for row in files),
     }
 
 
-def personal_recommendations(student):
-    """Return transparent, curriculum-scoped recommendations for one learner.
+# ---------------------------------------------------------------------------
+# Coverage for Heads of Department and the Curriculum Administrator
+# ---------------------------------------------------------------------------
 
-    The recommendations intentionally use first-party learning activity rather
-    than opaque profiling. They are safe to show in a dashboard and give the
-    learner a clear reason for every suggested next action.
-    """
+def _taught():
+    return exists().where(LecturerAssignment.module_id == Module.id, LecturerAssignment.status == "approved")
+
+
+def _stocked():
+    return exists().where(Resource.module_id == Module.id)
+
+
+def _live_modules(query, department_id=None):
+    query = (query.select_from(Module)
+             .join(Semester, Semester.id == Module.semester_id)
+             .join(NtaLevel, NtaLevel.id == Semester.nta_level_id)
+             .join(Programme, Programme.id == NtaLevel.programme_id)
+             .filter(Module.publication_status == "published"))
+    if department_id is not None:
+        query = query.filter(Programme.department_id == department_id)
+    return query
+
+
+def coverage_summary(*, department_id=None, by="programme"):
+    """Live modules, with a lecturer and with files, grouped by programme or department."""
+    key, name = (Programme.id, Programme.name) if by == "programme" else (Department.id, Department.name)
+    query = db.session.query(
+        key, name, func.count(Module.id),
+        func.coalesce(func.sum(case((_taught(), 1), else_=0)), 0),
+        func.coalesce(func.sum(case((_stocked(), 1), else_=0)), 0),
+    )
+    query = _live_modules(query, department_id)
+    if by != "programme":
+        query = query.join(Department, Department.id == Programme.department_id)
+    rows = query.group_by(key, name).order_by(name).all()
+    return [{"id": rid, "label": label, "modules": int(total), "with_lecturer": int(taught),
+             "with_files": int(stocked)} for rid, label, total, taught, stocked in rows]
+
+
+def coverage_rows(*, department_id=None):
+    """One row per live module for the CSV export: four queries in total."""
+    modules = (_live_modules(db.session.query(
+        Module.id, Module.code, Module.name, Module.updated_at, Programme.name, NtaLevel.level_number,
+        Semester.semester_number, Department.name), department_id)
+        .join(Department, Department.id == Programme.department_id)
+        .order_by(Department.name, Programme.name, NtaLevel.level_number, Semester.semester_number,
+                  Module.display_order, Module.code, Module.id).all())
+    ids = [row[0] for row in modules]
+    lecturers = defaultdict(list)
+    resources, latest = {}, {}
+    if ids:
+        for module_id, full_name in (db.session.query(LecturerAssignment.module_id, User.full_name)
+                                     .join(User, User.id == LecturerAssignment.lecturer_id)
+                                     .filter(LecturerAssignment.module_id.in_(ids),
+                                             LecturerAssignment.status == "approved")
+                                     .order_by(User.full_name).all()):
+            lecturers[module_id].append(full_name)
+        for module_id, count, newest in (db.session.query(Resource.module_id, func.count(Resource.id),
+                                                          func.max(Resource.updated_at))
+                                         .filter(Resource.module_id.in_(ids))
+                                         .group_by(Resource.module_id).all()):
+            resources[module_id] = count
+            latest[module_id] = newest
+    rows = []
+    for module_id, code, name, updated, programme, level, semester, department in modules:
+        stamps = [stamp for stamp in (updated, latest.get(module_id)) if isinstance(stamp, datetime)]
+        rows.append({
+            "department": department, "code": code or "", "name": name, "programme": programme,
+            "level": level, "semester": semester, "lecturers": lecturers.get(module_id, []),
+            "resources": resources.get(module_id, 0),
+            "last_update": max(stamps) if stamps else None,
+        })
+    return rows
+
+
+COVERAGE_COLUMNS = ("Module code", "Module name", "Programme", "Level", "Semester", "Lecturers",
+                    "Resources", "Last update")
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def csv_safe(value):
+    """Neutralise spreadsheet formulas: text starting with = + - @ (or a tab/CR) gets a leading quote."""
+    if value is None:
+        return ""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return value
+    text = str(value)
+    return "'" + text if text.startswith(_FORMULA_PREFIXES) else text
+
+
+def coverage_csv(rows, *, level_name, include_department=False):
+    """Coverage rows as CSV text (UTF-8 with BOM so spreadsheet apps detect the encoding)."""
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\r\n")
+    writer.writerow((("Department",) if include_department else ()) + COVERAGE_COLUMNS)
+    for row in rows:
+        values = (
+            row["code"], row["name"], row["programme"], f"{level_name} {row['level']}",
+            f"Semester {row['semester']}", "; ".join(row["lecturers"]), row["resources"],
+            row["last_update"].strftime("%Y-%m-%d") if row["last_update"] else "",
+        )
+        if include_department:
+            values = (row["department"],) + values
+        writer.writerow([csv_safe(value) for value in values])
+    return "﻿" + buffer.getvalue()
+
+
+# ---------------------------------------------------------------------------
+# Older helpers kept for the student dashboard and API
+# ---------------------------------------------------------------------------
+
+def personal_recommendations(student):
+    """Unseen verified resources from the student's current modules, least-studied first."""
     if not student or not student.programme_id:
         return []
     programme_modules = (Module.query.join(Semester).join(NtaLevel)
@@ -267,21 +409,21 @@ def personal_recommendations(student):
     ]
     if not programme_modules:
         return []
-    viewed_ids = {
-        row.resource_id for row in ResourceView.query.filter_by(student_id=student.id).all()
-    }
-    events = LearningEvent.query.filter_by(student_id=student.id).all()
-    module_actions = Counter(event.module_id for event in events)
+    viewed_ids = {row[0] for row in db.session.query(ResourceView.resource_id)
+                  .filter(ResourceView.student_id == student.id).distinct()}
+    module_actions = dict(db.session.query(LearningEvent.module_id, func.count(LearningEvent.id))
+                          .filter(LearningEvent.student_id == student.id)
+                          .group_by(LearningEvent.module_id).all())
     recommendations = []
     weakest = sorted(programme_modules, key=lambda module: (module_actions.get(module.id, 0), module.display_order))
     for module in weakest:
         unseen = next((resource for resource in module.resources
                        if resource.is_verified and resource.id not in viewed_ids), None)
         if unseen:
-            reason = "Start with this verified resource to strengthen a module with less recent study activity."
+            reason = "A verified file you have not opened yet."
             if module.semester_id == student.semester_id:
-                reason = "Continue your current learning pathway with a new verified resource."
-            recommendations.append({"resource": unseen, "module": module, "reason": reason, "action": "Study now"})
+                reason = "A verified file from your current semester you have not opened yet."
+            recommendations.append({"resource": unseen, "module": module, "reason": reason, "action": "Open"})
         if len(recommendations) >= 3:
             break
     if not recommendations and student.semester:
@@ -290,7 +432,7 @@ def personal_recommendations(student):
             if resource:
                 recommendations.append({
                     "resource": resource, "module": module,
-                    "reason": "A verified resource from your current semester.", "action": "Open resource",
+                    "reason": "A verified file from your current semester.", "action": "Open",
                 })
                 if len(recommendations) >= 3:
                     break
@@ -298,77 +440,43 @@ def personal_recommendations(student):
 
 
 def student_profile_summary(student):
-    """Personal, non-competitive streak and achievement signals for a learner."""
-    events = LearningEvent.query.filter_by(student_id=student.id).order_by(LearningEvent.created_at.asc()).all()
-    days = sorted({_day_key(event.created_at) for event in events if event.qualifies_for_streak})
+    """Recorded study days for a learner (kept for callers that still read it)."""
+    days = sorted({_date_key(row[0]) for row in db.session.query(func.date(LearningEvent.created_at))
+                   .filter(LearningEvent.student_id == student.id,
+                           LearningEvent.qualifies_for_streak.is_(True)).distinct()})
     day_set = set(days)
-    today = utcnow().date()
     streak = 0
-    cursor = today
+    cursor = utcnow().date()
     while cursor.isoformat() in day_set:
         streak += 1
         cursor -= timedelta(days=1)
-    longest = 0
-    run = 0
+    longest = run = 0
     previous = None
     for day_text in days:
-        day = datetime.fromisoformat(day_text).date()
-        if previous and (day - previous).days == 1:
-            run += 1
-        else:
-            run = 1
+        day = date.fromisoformat(day_text)
+        run = run + 1 if previous and (day - previous).days == 1 else 1
         longest = max(longest, run)
         previous = day
-    viewed = len({row.resource_id for row in ResourceView.query.filter_by(student_id=student.id).all()})
-    ai_questions = sum(1 for event in events if event.event_type == "academic_ai_question")
-    achievements = []
-    if viewed >= 1:
-        achievements.append({"title": "Learning Explorer", "detail": "Opened your first verified learning resource."})
-    if streak >= 3:
-        achievements.append({"title": "Three-day rhythm", "detail": "Studied on three consecutive days."})
-    if longest >= 7:
-        achievements.append({"title": "Revision consistency", "detail": "Built a seven-day learning streak."})
-    if ai_questions >= 5:
-        achievements.append({"title": "Curious learner", "detail": "Used the AI tutor to deepen your studies."})
     return {
         "current_streak": streak,
         "longest_streak": longest,
         "active_days": len(day_set),
-        "achievements": achievements,
+        # Achievement badges were removed (plain coverage replaces them).
+        "achievements": [],
     }
 
 
 def department_insights(department_id, *, days=30):
-    """Aggregate Electrical Engineering learning signals for the HOD only."""
-    since = utcnow() - timedelta(days=days - 1)
-    module_ids = [row[0] for row in (
-        db.session.query(Module.id).join(Semester).join(NtaLevel).join(Programme)
-        .filter(Programme.department_id == department_id).all()
-    )]
-    students = User.query.filter_by(role="student", department_id=department_id, is_active_account=True).all()
-    lecturers = User.query.filter_by(role="lecturer", department_id=department_id, is_active_account=True).all()
-    events = LearningEvent.query.filter(LearningEvent.module_id.in_(module_ids or [-1])).all()
-    recent_events = [event for event in events if event.created_at >= since]
-    active_students = {event.student_id for event in recent_events}
-    risk_students = [student for student in students if student.id not in active_students]
-    resources = Resource.query.filter(Resource.module_id.in_(module_ids or [-1])).all()
-    academic_questions = AcademicQuestion.query.filter(
-        AcademicQuestion.module_id.in_(module_ids or [-1])
-    ).all()
-    difficult_topics = Counter()
-    for question in academic_questions:
-        difficult_topics[
-            question.topic.title if question.topic else question.subject
-        ] += 1
+    """Counts of recorded activity across one department's modules."""
+    _, since = _since(days)
+    module_ids = _live_modules(db.session.query(Module.id), department_id).scalar_subquery()
+    students = db.session.query(func.count(User.id)).filter(
+        User.role == "student", User.department_id == department_id, User.is_active_account.is_(True)).scalar()
+    active = (db.session.query(func.count(func.distinct(LearningEvent.student_id)))
+              .filter(LearningEvent.module_id.in_(module_ids), LearningEvent.created_at >= since).scalar())
     return {
-        "students": len(students),
-        "lecturers": len(lecturers),
-        "active_students": len(active_students),
-        "at_risk_students": len(risk_students),
-        "at_risk_names": [student.full_name for student in risk_students[:5]],
-        "resources": len(resources),
-        "verified_resources": sum(1 for resource in resources if resource.is_verified),
-        "academic_questions": len(academic_questions),
-        "study_minutes": sum(event.duration_minutes for event in recent_events),
-        "difficult_topics": difficult_topics.most_common(5),
+        "students": students or 0,
+        "active_students": active or 0,
+        "resources": Resource.query.filter(Resource.module_id.in_(module_ids)).count(),
+        "academic_questions": AcademicQuestion.query.filter(AcademicQuestion.module_id.in_(module_ids)).count(),
     }

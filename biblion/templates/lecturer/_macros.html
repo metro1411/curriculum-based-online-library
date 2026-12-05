@@ -17,6 +17,8 @@
   <div class="lw-row__body">
     <strong>{{ resource.title }}</strong>
     <small>{% if show_module %}{{ resource.module.code or resource.module.name }} · {% endif %}{{ resource.type_label }}{{ ' · ' ~ resource.topic.title if resource.topic }} · {{ resource.created_at.strftime('%d %b %Y') }}{% if resource.file_size_bytes %} · {{ resource.file_size_bytes|filesize }}{% endif %}</small>
+    {%- set fs = file_stats.get(resource.id) if own and file_stats is defined and file_stats else none %}
+    {%- if fs %}<span class="ax-filecount" data-file-stats>{{ fs.views }} view{{ 's' if fs.views != 1 }} · {{ fs.downloads }} download{{ 's' if fs.downloads != 1 }}</span>{% endif %}
   </div>
   <span class="status-chip {{ 'status-chip--success' if resource.is_verified else 'status-chip--muted' }}" data-visibility-label>{{ 'Visible' if resource.is_verified else 'Hidden' }}</span>
   <div class="row-actions">

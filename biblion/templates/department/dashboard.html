@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% import "partials/icons.html" as icons %}
 {% import "department/_macros.html" as gov %}
+{% import "partials/_charts.html" as charts %}
 {% block title %}Department overview | {{ app_name }}{% endblock %}
 {% block content %}
 {% set waiting = pending_requests|length + pending_claim_total %}
@@ -88,14 +89,28 @@
         <strong>{{ health.students }}</strong><span>Active students</span>
       </a>
     </div>
-    {% if health.modules %}
-    {% set covered = ((health.modules - health.no_lecturer) / health.modules * 100)|round|int %}
-    {% set stocked = ((health.modules - health.no_resources) / health.modules * 100)|round|int %}
-    <div class="card card-pad gov-coverage">
-      <div><span>Lecturer coverage</span><strong>{{ covered }}%</strong><div class="gov-meter"><i style="width: {{ covered }}%"></i></div></div>
-      <div><span>Modules with resources</span><strong>{{ stocked }}%</strong><div class="gov-meter"><i style="width: {{ stocked }}%"></i></div></div>
-    </div>
-    {% endif %}
+    <section class="card card-pad ax-card gov-coverage-card" aria-labelledby="coverage-title">
+      <div class="ax-card__head"><div><h2 id="coverage-title">Coverage by programme</h2><p>Live modules with an approved lecturer and with at least one file.</p></div><a class="btn btn-secondary btn-sm" href="{{ url_for('department.coverage_export') }}" download>{{ icons.icon('download', size=14) }} Export CSV</a></div>
+      {% if coverage %}
+      <div class="gov-table-card gov-table-card--flat">
+        <table class="gov-table gov-table--numbers ax-cov">
+          <thead><tr><th scope="col">Programme</th><th scope="col">Live modules</th><th scope="col" class="ax-cov__cell">With a lecturer</th><th scope="col" class="ax-cov__cell">With files</th></tr></thead>
+          <tbody>
+          {% for row in coverage %}
+          <tr>
+            <td><strong>{{ row.label }}</strong></td>
+            <td class="ax-cov__full" data-label="Live modules">{{ row.modules }}</td>
+            <td class="ax-cov__cell" data-label="With a lecturer"><span class="ax-cov__fig">{{ row.with_lecturer }} <small>of {{ row.modules }}</small></span><span class="ax-meter__track" role="img" aria-label="{{ row.with_lecturer }} of {{ row.modules }} modules have a lecturer"><i style="width: {{ charts.pct(row.with_lecturer, row.modules) }}%"></i></span></td>
+            <td class="ax-cov__cell" data-label="With files"><span class="ax-cov__fig">{{ row.with_files }} <small>of {{ row.modules }}</small></span><span class="ax-meter__track" role="img" aria-label="{{ row.with_files }} of {{ row.modules }} modules have files"><i style="width: {{ charts.pct(row.with_files, row.modules) }}%"></i></span></td>
+          </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <p class="ax-empty">No live modules yet. Coverage appears once modules are published.</p>
+      {% endif %}
+    </section>
   </section>
 
   <div class="gov-two-col">
@@ -105,11 +120,12 @@
     </section>
     <section class="card card-pad" aria-labelledby="topics-title">
       <div class="section-header"><div><h2 id="topics-title">Topics students ask about</h2></div></div>
-      {% for topic, count in topics %}
-      <div class="insight-list-item"><span class="rank">{{ count }}</span><div><strong>{{ topic }}</strong><small>anonymous question{{ 's' if count != 1 }}</small></div></div>
+      {% if topics %}
+      <p class="ax-sub">Questions sent to lecturers, by topic. Students stay anonymous.</p>
+      {{ charts.ranked(topics, 'question') }}
       {% else %}
       <p class="gov-empty-line">No repeated questions yet.</p>
-      {% endfor %}
+      {% endif %}
       {% if live %}<p class="gov-footnote">Curriculum set by {{ live.label }}.</p>{% endif %}
     </section>
   </div>

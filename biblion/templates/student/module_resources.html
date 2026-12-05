@@ -1,16 +1,27 @@
 {% extends "base.html" %}
 {% import "partials/icons.html" as icons %}
 {% import "partials/resource_card.html" as rc %}
-{% block title %}{{ module.code or module.name }} | {{ app_name }}{% endblock %}
+{% import "partials/share.html" as share %}
+{% block title %}{{ module.code ~ ' ' if module.code }}{{ module.name }} | {{ app_name }}{% endblock %}
 {% block content %}
-<div class="container fade-in">
-  <div class="module-identity-hero">
-    <div><div class="context-pills"><span class="badge badge-teal">{{ module.code or 'Code pending' }}</span><span class="badge badge-neutral">{{ module.type_label }}</span><span class="context-pill">{{ module.academic_year.label if module.academic_year else 'Legacy curriculum' }}</span></div><h1>{{ module.name }}</h1>{% if module.description %}<p>{{ module.description }}</p>{% endif %}<div class="module-meta-line">{{ programme.name }} · {{ level.display_label }} · {{ semester.label }}{% if module.cohort_label %} · {{ module.cohort_label }}{% endif %}{% if module.credits_label %} · {{ module.credits_label }} credits{% endif %}{% if current_user.semester_id == semester.id %} · <strong>Your current semester</strong>{% endif %}</div>{% if module.prerequisites %}<div class="module-meta-line">Prerequisites: {% for p in module.prerequisites %}{{ p.code or p.name }}{{ ', ' if not loop.last }}{% endfor %}</div>{% endif %}<div class="module-meta-line text-small">{{ module.provenance_label }}{% if module.curriculum_version %} · {{ module.curriculum_version.label }}{% endif %}</div></div>
-    <div class="hero-actions"><a href="{{ url_for('student.questions') }}" class="btn btn-secondary">{{ icons.icon('help-circle', size=16) }} Ask lecturer</a><a href="{{ url_for('ai.assistant', module_id=module.id) }}" class="btn btn-primary">{{ icons.icon('message', size=16) }} Study with {{ ai_name }}</a></div>
-  </div>
+<div class="container" data-offline-page>
+  <header class="module-identity-hero">
+    <div>
+      <div class="module-code-line">{{ module.code or 'Code pending' }} · {{ module.type_label }}{% if module.credits_label %} · {{ module.credits_label }} credits{% endif %}</div>
+      <h1>{{ module.name }}</h1>
+      {% if module.description %}<p>{{ module.description }}</p>{% endif %}
+      <div class="module-meta-line">{{ programme.name }} · {{ level.display_label }} · {{ semester.label }}{% if module.academic_year %} · {{ module.academic_year.label }}{% endif %}{% if module.prerequisites %} · Prerequisites: {% for p in module.prerequisites %}{{ p.code or p.name }}{{ ', ' if not loop.last }}{% endfor %}{% endif %}</div>
+      {% if topic_total %}<p class="coverage-line" data-coverage>You've opened {{ topics_opened }} of {{ topic_total }} topic{{ '' if topic_total == 1 else 's' }} in this module.</p>{% endif %}
+    </div>
+    <div class="hero-actions">
+      <a href="{{ url_for('ai.assistant', module_id=module.id) }}" class="btn btn-primary">{{ icons.icon('message', size=16) }} Ask the study assistant</a>
+      <a href="{{ url_for('student.questions', module_id=module.id) }}" class="btn btn-secondary">Ask your lecturer</a>
+      {{ share.whatsapp((module.code ~ ' ' if module.code) ~ module.name, url_for('student.module_resources', module_id=module.id, _external=True)) }}
+    </div>
+  </header>
 
   {% if module_announcements %}
-  <section class="module-announcements" aria-label="Latest announcements for this module">
+  <section class="module-announcements" aria-label="Announcements for this module">
     {% for item in module_announcements %}
     <a class="module-announcement{{ ' module-announcement--pinned' if item.is_pinned }}" href="{{ url_for('student.announcements_page', module_id=module.id) }}#{{ item.anchor }}">
       <span class="module-announcement__icon">{{ icons.icon('pin' if item.is_pinned else 'megaphone', size=16) }}</span>
@@ -21,25 +32,64 @@
   </section>
   {% endif %}
 
+  {% if practice %}
+  <section class="practice-block" aria-labelledby="practice-title">
+    <h2 id="practice-title">Past papers and worked examples</h2>
+    <ol class="practice-list">
+      {% for resource in practice %}
+      <li class="practice-item">
+        <div class="practice-item__head">
+          <span class="practice-item__type">{{ resource.type_label }}{% if resource.topic %} · {{ resource.topic.title }}{% endif %}</span>
+          <h3>{{ resource.title }}</h3>
+          <p class="resource-card__meta">{% if resource.file_size_bytes %}<span>{{ resource.file_size_bytes|filesize }}</span>{% endif %}<span>{{ resource.uploaded_by.full_name }}</span></p>
+        </div>
+        {% if resource.resource_type == 'worked_example' %}
+          {% if resource.description or resource.learning_objectives %}<p class="practice-item__prompt"><strong>Try it:</strong> {{ resource.description or resource.learning_objectives }}</p>{% else %}<p class="practice-item__prompt">Try it on paper first, then compare.</p>{% endif %}
+          <details class="practice-item__solution">
+            <summary>Show solution</summary>
+            <div class="resource-card__actions">
+              <a class="btn btn-secondary btn-sm" href="{{ url_for('student.resource_view', resource_id=resource.id) }}">Open</a>
+              {% if resource.stored_filename %}<a class="btn btn-ghost btn-sm" href="{{ url_for('student.resource_download', resource_id=resource.id) }}">{{ icons.icon('download', size=14) }} {{ rc.download_label(resource) }}</a>{% endif %}
+            </div>
+          </details>
+        {% else %}
+          <div class="resource-card__actions">
+            <a class="btn btn-secondary btn-sm" href="{{ url_for('student.resource_view', resource_id=resource.id) }}">Try it</a>
+            {% if resource.stored_filename %}<a class="btn btn-ghost btn-sm" href="{{ url_for('student.resource_download', resource_id=resource.id) }}">{{ icons.icon('download', size=14) }} {{ rc.download_label(resource) }}</a>{% endif %}
+          </div>
+          {% set worked = worked_by_topic.get(resource.topic_id, []) if resource.topic_id else [] %}
+          {% if worked %}
+          <details class="practice-item__solution">
+            <summary>Show solution</summary>
+            <ul class="practice-item__links">{% for item in worked %}<li><a href="{{ url_for('student.resource_view', resource_id=item.id) }}">{{ item.title }}</a></li>{% endfor %}</ul>
+          </details>
+          {% endif %}
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ol>
+  </section>
+  {% endif %}
+
   {% if topics %}
   <nav class="topic-jumpbar" aria-label="Module topics"><span>Topics</span>{% for topic in topics %}<a href="#topic-{{ topic.id }}">{{ topic.unit_label or loop.index }} · {{ topic.title }}</a>{% endfor %}</nav>
   {% endif %}
 
   {% if total_count == 0 and not topics %}
-  <div class="card empty-state"><span class="empty-state__icon">{{ icons.icon('folder', size=32) }}</span><h3>Content coming soon</h3><p>No topics or resources are published yet.</p><a href="{{ url_for('ai.assistant', module_id=module.id) }}" class="btn btn-secondary">Ask {{ ai_name }}</a></div>
+  <div class="card empty-state"><h3>No files yet</h3><p>Your lecturer hasn't published anything for this module. You can still ask the study assistant about the prospectus content.</p></div>
   {% else %}
   <div class="topic-catalog">
     {% for group in topic_groups %}
     <section class="topic-section" id="topic-{{ group.topic.id }}">
-      <header class="topic-section__header"><div><span class="topic-index">{{ '%02d'|format(loop.index) }}</span><div><div class="topic-heading-meta"><span class="topic-category topic-category--{{ group.topic.category }}">{{ group.topic.category_label }}</span><span>{{ group.topic.unit_label or 'Topic' }} · {{ group.topic.status|replace('_', ' ')|title }}</span></div><h2>{{ group.topic.title }}</h2>{% if group.topic.description %}<p>{{ group.topic.description }}</p>{% endif %}{% if group.topic.learning_outcome %}<p class="topic-learning-objective"><strong>Learning objective:</strong> {{ group.topic.learning_outcome }}</p>{% endif %}</div></div><a class="btn btn-ghost btn-sm" href="{{ url_for('ai.assistant', module_id=module.id, mode='explain') }}">Ask {{ ai_name }}</a></header>
+      <header class="topic-section__header"><div><span class="topic-index">{{ '%02d'|format(loop.index) }}</span><div><div class="topic-heading-meta"><span class="topic-category topic-category--{{ group.topic.category }}">{{ group.topic.category_label }}</span>{% if group.topic.unit_label %}<span>{{ group.topic.unit_label }}</span>{% endif %}</div><h2>{{ group.topic.title }}</h2>{% if group.topic.description %}<p>{{ group.topic.description }}</p>{% endif %}{% if group.topic.learning_outcome %}<p class="topic-learning-objective">Objective: {{ group.topic.learning_outcome }}</p>{% endif %}</div></div></header>
       {% if group.albums %}
-      <div class="album-grid">{% for category_label, items in group.albums.items() %}<article class="resource-album"><div class="resource-album__header"><span class="resource-album__icon">{{ icons.icon('folder', size=20) }}</span><div><h3>{{ category_label }}</h3><small>{{ items|length }} item{{ '' if items|length == 1 else 's' }}</small></div></div><div class="resource-album__items">{% for resource in items %}{{ rc.resource_card(resource) }}{% endfor %}</div></article>{% endfor %}</div>
-      {% else %}<div class="topic-empty">No resources for this topic yet.</div>{% endif %}
+      <div class="album-grid">{% for category_label, items in group.albums.items() %}<article class="resource-album"><div class="resource-album__header"><div><h3>{{ category_label }}</h3><small>{{ items|length }} file{{ '' if items|length == 1 else 's' }}</small></div></div><div class="resource-album__items">{% for resource in items %}{{ rc.resource_card(resource) }}{% endfor %}</div></article>{% endfor %}</div>
+      {% else %}<div class="topic-empty">No files for this topic yet.</div>{% endif %}
     </section>
     {% endfor %}
 
     {% if unassigned_albums %}
-    <section class="topic-section topic-section--general"><header class="topic-section__header"><div><span class="topic-index">+</span><div><span class="section-kicker">Module-wide</span><h2>General resources</h2></div></div></header><div class="album-grid">{% for category_label, items in unassigned_albums.items() %}<article class="resource-album"><div class="resource-album__header"><span class="resource-album__icon">{{ icons.icon('folder', size=20) }}</span><div><h3>{{ category_label }}</h3><small>{{ items|length }} item{{ '' if items|length == 1 else 's' }}</small></div></div><div class="resource-album__items">{% for resource in items %}{{ rc.resource_card(resource) }}{% endfor %}</div></article>{% endfor %}</div></section>
+    <section class="topic-section topic-section--general"><header class="topic-section__header"><div><span class="topic-index">+</span><div><h2>Whole module</h2></div></div></header><div class="album-grid">{% for category_label, items in unassigned_albums.items() %}<article class="resource-album"><div class="resource-album__header"><div><h3>{{ category_label }}</h3><small>{{ items|length }} file{{ '' if items|length == 1 else 's' }}</small></div></div><div class="resource-album__items">{% for resource in items %}{{ rc.resource_card(resource) }}{% endfor %}</div></article>{% endfor %}</div></section>
     {% endif %}
   </div>
   {% endif %}

@@ -299,7 +299,41 @@
         var chosen = topicSelect.selectedOptions[0];
         if (chosen && chosen.dataset.module && chosen.dataset.module !== moduleId) topicSelect.value = "";
       }
-      if (moduleSelect) { moduleSelect.addEventListener("change", filterTopics); filterTopics(); }
+      // Preselect the module this lecturer uploaded to last.
+      if (moduleSelect && !moduleSelect.value) {
+        var last = null;
+        try { last = window.localStorage.getItem("biblion.lastUploadModule"); } catch (error) { /* storage unavailable */ }
+        if (last && moduleSelect.querySelector('option[value="' + last.replace(/\D/g, "") + '"]')) moduleSelect.value = last;
+      }
+      if (moduleSelect) {
+        moduleSelect.addEventListener("change", function () {
+          filterTopics();
+          try { window.localStorage.setItem("biblion.lastUploadModule", moduleSelect.value); } catch (error) { /* ignore */ }
+        });
+        filterTopics();
+      }
+
+      // One button: "Publish" when students can see it now, otherwise "Save as draft".
+      var visible = form.querySelector('input[name="verified"]');
+      var submit = form.querySelector('button[type="submit"]');
+      function labelSubmit() {
+        if (!submit || !visible) return;
+        var icon = submit.querySelector("svg");
+        submit.textContent = "";
+        if (icon) submit.appendChild(icon);
+        submit.appendChild(document.createTextNode(visible.checked ? " Publish" : " Save as draft"));
+      }
+      if (visible) { visible.addEventListener("change", labelSubmit); labelSubmit(); }
+
+      // Type from the file extension, unless the lecturer already picked one.
+      var typeSelect = form.querySelector('select[name="resource_type"]');
+      if (typeSelect) typeSelect.addEventListener("change", function () { typeSelect.dataset.touched = "1"; });
+      function guessType(name) {
+        if (!typeSelect || typeSelect.dataset.touched) return;
+        var ext = (name.split(".").pop() || "").toLowerCase();
+        var guess = { pptx: "presentation", mp4: "video", webm: "video" }[ext];
+        if (guess && typeSelect.querySelector('option[value="' + guess + '"]')) typeSelect.value = guess;
+      }
 
       if (fileInput) {
         fileInput.addEventListener("change", function () {
@@ -315,6 +349,7 @@
             title.value = file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim();
             title.dataset.autofilled = title.value;
           }
+          if (file) guessType(file.name);
         });
         // main.js copies dropped files into the input; announce them the same way.
         var drop = form.querySelector(".form-file-drop");

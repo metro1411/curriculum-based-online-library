@@ -104,12 +104,42 @@ def notify(user, kind, title, body, *, target_url=None, optional_email=False, de
 
 
 def reminder_is_due(preference, now=None):
-    """Return whether a student's selected reminder cadence is enabled."""
+    """Whether today is a day the student asked for a new-file summary."""
     now = now or utcnow_naive()
-    if not preference or not preference.optional_emails or not preference.goal_reminders:
+    if not preference or not preference.optional_emails:
         return False
     if preference.reminder_frequency == "off":
         return False
     if preference.reminder_frequency == "weekly":
         return now.weekday() == 0
     return preference.reminder_frequency == "daily"
+
+
+def new_files_summary(student, since):
+    """(title, body) listing files approved in the student's modules after ``since``.
+
+    Returns None when nothing is new: no message is ever sent just to nudge.
+    """
+    from biblion.curriculum.student_context import current_modules
+    from biblion.models import Resource
+
+    modules, _registered = current_modules(student)
+    module_ids = [module.id for module in modules]
+    if not module_ids:
+        return None
+    rows = (
+        Resource.query.filter(
+            Resource.module_id.in_(module_ids), Resource.verification_status == "verified",
+            Resource.created_at > since,
+        ).order_by(Resource.created_at.desc()).all()
+    )
+    if not rows:
+        return None
+    count = len(rows)
+    lines = [
+        f"{(row.module.code or row.module.name)}: {row.title}" for row in rows[:5]
+    ]
+    if count > 5:
+        lines.append(f"and {count - 5} more")
+    title = f"{count} new file{'' if count == 1 else 's'} in your modules"
+    return title, "\n".join(lines)

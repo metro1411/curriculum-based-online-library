@@ -1,0 +1,5 @@
+{# Plain wa.me link: works on every phone with WhatsApp, no SDK or tracking. #}
+{% import "partials/icons.html" as icons %}
+{% macro whatsapp(text, url, cls='btn btn-ghost btn-sm') -%}
+<a class="{{ cls }}" href="https://wa.me/?text={{ (text ~ ' ' ~ url)|urlencode }}" target="_blank" rel="noopener" data-share="whatsapp">{{ icons.icon('send', size=14) }} Share to WhatsApp</a>
+{%- endmacro %}

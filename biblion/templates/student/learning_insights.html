@@ -1,36 +1,77 @@
 {% extends "base.html" %}
-{% import "partials/icons.html" as icons %}
-{% block title %}Learning insights | {{ app_name }}{% endblock %}
+{% import "partials/_charts.html" as charts %}
+{% block title %}Insights | {{ app_name }}{% endblock %}
 {% block content %}
-<div class="container fade-in analytics-page student-insights">
-  <div class="module-banner">
-    <div><span class="page-header__eyebrow">Learning insights</span><h1>{{ module.name }}</h1><p>Your activity in this module and what to study next. Only you can see this.</p></div>
-    <form method="GET" class="module-switch"><label class="sr-only" for="module_id">Module</label><select class="form-select" id="module_id" name="module_id" data-submit-on-change>{% for item in modules %}<option value="{{ item.id }}" {{ 'selected' if item.id == module.id }}>{{ item.name }}</option>{% endfor %}</select></form>
+{% set i = insights %}
+<div class="container fade-in ax-page">
+  <header class="ax-head">
+    <div>
+      <span class="page-header__eyebrow">Insights · only you see this</span>
+      <h1>{{ module.code ~ ' ' if module.code }}{{ module.name }}</h1>
+    </div>
+    {% if modules|length > 1 %}
+    <form method="GET" class="ax-head__controls"><label class="sr-only" for="module_id">Module</label><select class="form-select" id="module_id" name="module_id" data-submit-on-change>{% for item in modules %}<option value="{{ item.id }}" {{ 'selected' if item.id == module.id }}>{{ item.code ~ ' ' if item.code }}{{ item.name }}</option>{% endfor %}</select><noscript><button class="btn btn-secondary btn-sm">Show</button></noscript></form>
+    {% endif %}
+  </header>
+
+  <section class="card card-pad ax-card" aria-labelledby="coverage-title">
+    <h2 id="coverage-title" class="sr-only">Coverage</h2>
+    {% if i.topics_total %}
+    <p class="ax-lead">You've opened {{ i.topics_opened }} of {{ i.topics_total }} topic{{ 's' if i.topics_total != 1 }} in this module.</p>
+    {% elif i.files_total %}
+    <p class="ax-lead">You've opened {{ i.files_opened }} of {{ i.files_total }} file{{ 's' if i.files_total != 1 }} in this module.</p>
+    {% else %}
+    <p class="ax-lead">Your lecturer has not added topics or files to this module yet.</p>
+    {% endif %}
+    {% if i.topics_total or i.files_total %}
+    <div class="ax-meters">
+      {% if i.topics_total %}{{ charts.meter('Topics opened', i.topics_opened, i.topics_total) }}{% endif %}
+      {% if i.files_total %}{{ charts.meter('Lecturer files opened', i.files_opened, i.files_total) }}{% endif %}
+    </div>
+    {% endif %}
+    {% if i.next_topic %}
+    <p class="ax-note">Next not opened: <a href="{{ url_for('student.module_resources', module_id=module.id, _anchor='topic-' ~ i.next_topic.id) }}">{{ i.next_topic.title }}</a></p>
+    {% endif %}
+  </section>
+
+  <section class="card ax-card" aria-label="Totals for this module">
+    <dl class="ax-figures">
+      <div><dt>Downloads</dt><dd>{{ i.downloads }}</dd></div>
+      <div><dt>Questions asked</dt><dd>{{ i.questions }}</dd></div>
+      <div><dt>Study time recorded</dt><dd>{{ i.minutes }}<small>min</small></dd></div>
+    </dl>
+  </section>
+
+  <div class="ax-grid">
+    <section class="card card-pad ax-card" aria-labelledby="activity-title">
+      <div class="ax-card__head"><h2 id="activity-title">Activity, last {{ i.days }} days</h2><p>{{ i.active_days }} day{{ 's' if i.active_days != 1 }} with activity</p></div>
+      {% if i.activity_total %}
+      {{ charts.columns(i.activity, 'Your actions per day in this module', 'action', caption='Files opened, topics studied, downloads and questions.') }}
+      {% else %}
+      <p class="ax-empty">No activity in this module in the last {{ i.days }} days.</p>
+      {% endif %}
+    </section>
+
+    <section class="card card-pad ax-card" aria-labelledby="topics-title">
+      <div class="ax-card__head"><h2 id="topics-title">Topics</h2>{% if i.topics_total %}<p>{{ i.topics_opened }} of {{ i.topics_total }} opened</p>{% endif %}</div>
+      {% if i.topic_rows %}
+      <ul class="ax-topics">
+        {% for row in i.topic_rows %}
+        <li class="{{ 'is-open' if row.opened }}"><span><span class="ax-topics__mark" aria-hidden="true"></span>{{ row.topic.title }}</span><span class="ax-topics__state">{% if row.opened %}{{ row.actions }} action{{ 's' if row.actions != 1 }}{% else %}Not opened{% endif %}</span></li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="ax-empty">No topics published for this module yet.</p>
+      {% endif %}
+    </section>
   </div>
 
-  <section class="student-summary-grid">
-    <article class="card mastery-card"><div class="mastery-ring" style="--progress: {{ insights.mastery }}"><span><strong>{{ insights.mastery }}</strong><small>readiness</small></span></div><div><span class="section-kicker">Current readiness</span><h2>{{ 'Strong foundation' if insights.mastery >= 70 else 'Building momentum' if insights.mastery >= 35 else 'Ready to begin' }}</h2><p>Based on topic activity, focused study time and help-seeking. This is a learning signal, not a grade.</p></div></article>
-    <article class="card card-pad goal-card"><span class="section-kicker">Weekly study goal</span><h2>{{ insights.total_minutes }} <small>minutes recorded</small></h2><div class="goal-progress"><i style="width: {{ [100, (insights.total_minutes / preference.weekly_goal_minutes * 100)|round]|min }}%"></i></div><p>Goal: {{ preference.weekly_goal_minutes }} minutes · {{ insights.streak }} day learning streak</p><details><summary>Adjust goal</summary><form method="POST" class="inline-goal"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input class="form-input" type="number" name="weekly_goal_minutes" min="15" max="1200" value="{{ preference.weekly_goal_minutes }}"><button class="btn btn-secondary btn-sm">Save</button></form></details></article>
-    <article class="card card-pad action-card"><span class="section-kicker">Recommended next step</span>{% if insights.next_topic %}<h2>{{ insights.next_topic.topic.title }}</h2><p>Build confidence in this topic with a focused 15-minute study session.</p><form method="POST" action="{{ url_for('student.study_topic', topic_id=insights.next_topic.topic.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-primary btn-sm">Start focused study {{ icons.icon('arrow-right', size=14) }}</button></form>{% else %}<h2>Review and consolidate</h2><p>You have activity across every published curriculum topic. Generate a practice quiz or revision sheet to reinforce recall.</p><a class="btn btn-primary btn-sm" href="{{ url_for('ai.assistant', module_id=module.id, mode='revision') }}">Create revision sheet</a>{% endif %}</article>
+  {% if announcements %}
+  <section class="card card-pad ax-card" aria-labelledby="updates-title">
+    <h2 id="updates-title">From your lecturer</h2>
+    {% for announcement in announcements %}<div class="announcement-mini"><strong>{{ announcement.title }}</strong><p>{{ announcement.body }}</p></div>{% endfor %}
   </section>
-
-  <section class="analytics-grid insights-visual-grid">
-    <article class="card card-pad analytics-panel analytics-panel--wide activity-trend-card">
-      <div class="section-header"><div><span class="section-kicker">28-day learning rhythm</span><h2>Consistency is building</h2></div><span class="badge badge-neutral">{{ insights.active_days }} active days</span></div>
-      <div class="trend-chart-wrap" aria-label="Learning activity over the last 28 days">
-        <svg class="trend-chart" viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="Learning activity line chart"><defs><linearGradient id="activityFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" class="trend-chart__fill-start"/><stop offset="100%" class="trend-chart__fill-end"/></linearGradient></defs><polyline class="trend-chart__area" points="0,100 {% for point in insights.timeline %}{{ point.chart_x }},{{ point.chart_y }} {% endfor %}100,100"/><polyline class="trend-chart__line" points="{% for point in insights.timeline %}{{ point.chart_x }},{{ point.chart_y }} {% endfor %}"/></svg>
-        <div class="trend-chart__labels"><span>{{ insights.timeline[0].label }}</span><span>{{ insights.timeline[13].label }}</span><span>{{ insights.timeline[-1].label }}</span></div>
-      </div>
-      <div class="study-heatmap" aria-label="Daily activity intensity">{% for point in insights.timeline %}<span class="study-heatmap__day" style="--heat: {{ point.intensity }}" title="{{ point.label }}: {{ point.count }} learning action{{ '' if point.count == 1 else 's' }}"></span>{% endfor %}</div>
-    </article>
-
-    <article class="card card-pad analytics-panel activity-mix-card"><span class="section-kicker">Learning activity mix</span><h2>How you are learning</h2><div class="activity-stack" aria-label="Learning activity breakdown">{% for item in insights.activity_breakdown %}<span class="activity-stack__segment activity-stack__segment--{{ item.key }}" style="width: {{ item.percent }}%"></span>{% endfor %}</div><div class="activity-mix-list">{% for item in insights.activity_breakdown %}<div><span class="activity-mix-list__dot activity-mix-list__dot--{{ item.key }}"></span><span>{{ item.label }}</span><strong>{{ item.count }}</strong></div>{% endfor %}</div><div class="insights-mini-metrics"><span>{{ icons.icon('eye', size=15) }} {{ insights.resources_viewed }} resources explored</span><span>{{ icons.icon('download', size=15) }} {{ insights.downloads }} downloads</span><span>{{ icons.icon('message', size=15) }} {{ insights.questions }} academic questions</span></div></article>
-  </section>
-
-  <section class="analytics-grid analytics-grid--three">
-    <article class="card card-pad"><div class="section-header"><div><span class="section-kicker">Module learning path</span><h2>Topic progress</h2></div></div>{% for item in insights.topic_progress %}<div class="progress-topic"><div><strong>{{ item.topic.title }}</strong><small>{{ item.topic.learning_outcome }}</small></div><div class="topic-progress-bar"><i style="width: {{ item.percent }}%"></i></div><span>{{ item.percent }}%</span></div>{% else %}<div class="empty-state"><p>Your lecturer has not published curriculum topics for this module yet.</p></div>{% endfor %}</article>
-    <article class="card card-pad"><div class="section-header"><div><span class="section-kicker">Targeted revision</span><h2>Revision focus</h2></div></div>{% for item in insights.weak_topics %}<div class="insight-list-item"><span class="rank">{{ loop.index }}</span><div><strong>{{ item.topic.title }}</strong><small>{{ item.actions }} recorded action{{ '' if item.actions == 1 else 's' }} · schedule a review.</small></div></div>{% else %}<div class="empty-state"><p>As you study topics, a helpful revision focus will appear here.</p></div>{% endfor %}<a class="btn btn-secondary btn-sm mt-4" href="{{ url_for('ai.assistant', module_id=module.id, mode='flashcards') }}">Create topic flashcards</a></article>
-    <article class="card card-pad"><div class="section-header"><div><span class="section-kicker">Module updates</span><h2>From your lecturer</h2></div></div>{% for announcement in announcements %}<div class="announcement-mini"><strong>{{ announcement.title }}</strong><p>{{ announcement.body }}</p></div>{% else %}<div class="empty-state"><p>No new lecturer updates. New materials and announcements will appear here.</p></div>{% endfor %}</article>
-  </section>
+  {% endif %}
 </div>
 {% endblock %}
+{% block extra_scripts %}<script src="{{ asset_url('js/charts.js') }}" defer></script>{% endblock %}

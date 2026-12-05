@@ -20,15 +20,16 @@ import logging
 import re
 import time
 
-from flask import current_app
+from flask import current_app, url_for
 
-from biblion.ai import prompts
+from biblion.ai import privacy, prompts
 from biblion.ai.prompts import (  # noqa: F401 - public names used by routes and tests
     ALL_MODE_LABELS, DEFAULT_LECTURER_MODE, DEFAULT_MODE, LECTURER_MODE_LABELS, MODE_INSTRUCTIONS, MODE_LABELS,
     STYLE_INSTRUCTIONS, build_system_prompt, default_mode_for, modes_for, suggested_followups,
 )
+from biblion.ai.prompts import FOLLOWUP_MARKER
 from biblion.ai.rendering import (  # noqa: F401
-    _math_html, _replace_math, render_ai_answer, render_markdown, split_followups,
+    _math_html, _replace_math, render_ai_answer, render_markdown, split_followups, strip_filler,
 )
 from biblion.ai.retrieval import (  # noqa: F401
     _resource_metadata_text, collect_candidates, detect_module_codes, modules_by_code, normalise_code, rank_chunks,
@@ -173,10 +174,11 @@ def _audience(user):
 
 
 def _build_current_turn(mode, student, module, resource, retrieved, question, response_style="guided",
-                        context=None, scope=None, audience=None, answer_format=None):
+                        context=None, scope=None, audience=None, answer_format=None, extra_lines=None):
     return prompts.build_current_turn(
         mode, student, module, resource, retrieved, question, response_style=response_style,
         context=context, scope=scope, audience=audience or _audience(student), answer_format=answer_format,
+        extra_lines=extra_lines,
         budget_tokens=int(current_app.config.get("AI_CONTEXT_TOKENS", DEFAULT_CONTEXT_TOKENS)),
     )
 
@@ -335,7 +337,31 @@ ATTACHMENT_TYPES = {
     "image/webp": b"RIFF",
     "application/pdf": b"%PDF",
 }
+# Voice questions recorded in the browser (MediaRecorder gives webm/ogg in
+# Chrome/Firefox and mp4 in Safari). Sent to Gemini inline, never stored.
+AUDIO_TYPES = ("audio/webm", "audio/ogg", "audio/mp4", "audio/mpeg", "audio/wav")
+_AUDIO_ALIASES = {
+    "audio/x-wav": "audio/wav", "audio/wave": "audio/wav", "audio/vnd.wave": "audio/wav",
+    "audio/mp3": "audio/mpeg", "audio/x-m4a": "audio/mp4", "audio/m4a": "audio/mp4", "audio/aac": "audio/mp4",
+    "audio/opus": "audio/ogg",
+}
+# Names Gemini documents for inline audio.
+GEMINI_AUDIO_TYPES = {"audio/mp4": "audio/m4a", "audio/mpeg": "audio/mp3"}
 MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024
+
+
+def _audio_matches(mime, data):
+    if mime == "audio/webm":
+        return data.startswith(b"\x1a\x45\xdf\xa3")
+    if mime == "audio/ogg":
+        return data.startswith(b"OggS")
+    if mime == "audio/wav":
+        return data.startswith(b"RIFF") and data[8:12] == b"WAVE"
+    if mime == "audio/mp4":
+        return data[4:8] == b"ftyp"
+    if mime == "audio/mpeg":
+        return data.startswith(b"ID3") or (len(data) > 1 and data[0] == 0xFF and data[1] & 0xE0 == 0xE0)
+    return False
 
 
 def read_attachment(payload):
@@ -345,28 +371,42 @@ def read_attachment(payload):
 
     if not isinstance(payload, dict):
         raise ValueError("The attachment could not be read.")
-    mime = (payload.get("mime") or "").lower()
-    if mime not in ATTACHMENT_TYPES:
-        raise ValueError("Attach a PNG, JPEG or WebP image, or a PDF.")
+    mime = str(payload.get("mime") or "").lower().split(";", 1)[0].strip()
+    mime = _AUDIO_ALIASES.get(mime, mime)
+    is_audio = mime in AUDIO_TYPES
+    if mime not in ATTACHMENT_TYPES and not is_audio:
+        if mime.startswith("audio/"):
+            raise ValueError("That recording format isn't supported. Try again in Chrome, Edge, Firefox or Safari.")
+        raise ValueError("Attach a PNG, JPEG or WebP image, a PDF, or a voice recording.")
+    limit_message = ("Voice questions must be 8 MB or smaller (about 2 minutes)." if is_audio
+                     else "Attachments must be 8 MB or smaller.")
     raw = payload.get("data") or ""
     if not isinstance(raw, str) or len(raw) > MAX_ATTACHMENT_BYTES * 4 // 3 + 8:
-        raise ValueError("Attachments must be 8 MB or smaller.")
+        raise ValueError(limit_message)
     try:
         data = base64.b64decode(raw, validate=True)
     except (binascii.Error, ValueError):
         raise ValueError("The attachment could not be read.") from None
     if not data:
-        raise ValueError("The attachment is empty.")
+        raise ValueError("The recording is empty." if is_audio else "The attachment is empty.")
     if len(data) > MAX_ATTACHMENT_BYTES:
-        raise ValueError("Attachments must be 8 MB or smaller.")
-    if not data.startswith(ATTACHMENT_TYPES[mime]) or (mime == "image/webp" and data[8:12] != b"WEBP"):
+        raise ValueError(limit_message)
+    if is_audio:
+        if not _audio_matches(mime, data):
+            raise ValueError("The file contents do not match its type.")
+    elif not data.startswith(ATTACHMENT_TYPES[mime]) or (mime == "image/webp" and data[8:12] != b"WEBP"):
         raise ValueError("The file contents do not match its type.")
-    name = " ".join(str(payload.get("name") or "attachment").split())[:120]
+    default_name = "Voice question" if is_audio else "attachment"
+    name = " ".join(str(payload.get("name") or default_name).split())[:120]
     return data, mime, name
 
 
+def is_audio_attachment(attachment):
+    return attachment is not None and attachment[1] in AUDIO_TYPES
+
+
 # ---------------------------------------------------------------------------
-# Main entry point
+# Main entry points
 # ---------------------------------------------------------------------------
 
 def _failure(message):
@@ -374,11 +414,11 @@ def _failure(message):
             "web_sources": [], "general_guidance": True, "web_grounded": False, "followups": []}
 
 
-def _history_contents(history, budget_tokens=6000):
-    """The most recent turns that fit the budget, oldest first."""
+def _history_contents(history, budget_tokens=6000, user=None):
+    """The most recent turns that fit the budget, oldest first, with personal identifiers removed."""
     contents, spent = [], 0
     for turn in reversed((history or [])[-12:]):
-        content = (turn.get("content") or "").strip()[:6000]
+        content = privacy.redact((turn.get("content") or "").strip()[:6000], user)
         if not content:
             continue
         cost = len(content) // 4 + 1
@@ -392,24 +432,79 @@ def _history_contents(history, budget_tokens=6000):
 
 
 def ask(*, mode, question, module=None, resource=None, history=None, student=None,
-        extra_resources=None, response_style="guided", attachment=None):
+        extra_resources=None, response_style="guided", attachment=None, resource_url=None):
     """Ask Biblion AI. ``student`` is the signed-in user (student or lecturer).
 
-    ``attachment`` is an optional (bytes, mime, name) from read_attachment; it is
-    sent to the model once and never stored. Never raises.
+    ``attachment`` is an optional (bytes, mime, name) from read_attachment (an
+    image, PDF or voice recording); it is sent to the model once and never
+    stored. ``resource_url(resource_id)`` builds citation links. Never raises.
     """
     if not is_available():
         return _failure(UNAVAILABLE_MESSAGE)
     try:
-        return _ask(mode=mode, question=question, module=module, resource=resource, history=history,
-                    user=student, extra_resources=extra_resources, response_style=response_style,
-                    attachment=attachment)
+        prep, failure = _prepare(mode=mode, question=question, module=module, resource=resource, history=history,
+                                 user=student, extra_resources=extra_resources, response_style=response_style,
+                                 attachment=attachment, resource_url=resource_url)
+        if failure:
+            return failure
+        return _ask_blocking(prep)
     except Exception:
         logger.exception("Biblion AI request failed unexpectedly")
         return _failure(GENERIC_ERROR_MESSAGE)
 
 
-def _ask(*, mode, question, module, resource, history, user, extra_resources, response_style, attachment):
+def ask_stream(*, mode, question, module=None, resource=None, history=None, student=None,
+               extra_resources=None, response_style="guided", attachment=None, resource_url=None):
+    """Like :func:`ask`, but yields events as the model writes.
+
+    Events: ``{"type": "delta", "text": str}`` (display text to append, with the
+    follow-up marker and filler already held back), then exactly one of
+    ``{"type": "done", "result": <ask() result>}`` or ``{"type": "error", "error": str}``.
+    Never raises.
+    """
+    if not is_available():
+        yield {"type": "error", "error": UNAVAILABLE_MESSAGE}
+        return
+    try:
+        prep, failure = _prepare(mode=mode, question=question, module=module, resource=resource, history=history,
+                                 user=student, extra_resources=extra_resources, response_style=response_style,
+                                 attachment=attachment, resource_url=resource_url)
+        if failure:
+            yield {"type": "error", "error": failure["error"]}
+            return
+        yield from _ask_streaming(prep)
+    except GeneratorExit:
+        raise
+    except Exception:
+        logger.exception("Biblion AI stream failed unexpectedly")
+        yield {"type": "error", "error": GENERIC_ERROR_MESSAGE}
+
+
+def _default_resource_url(audience):
+    def build(resource_id):
+        try:
+            if audience == "lecturer":
+                return url_for("lecturer.manage_resources")
+            return url_for("student.resource_view", resource_id=resource_id)
+        except Exception:  # noqa: BLE001 - no request context (scripts, some tests)
+            return None
+    return build
+
+
+def _needs_not_in_materials(audience, scope, question, attachment, answer_format):
+    if audience != "student" or attachment is not None or answer_format is not None:
+        return False
+    if scope == "general_academic":
+        return len((question or "").strip()) >= 8
+    if scope == "outside_curriculum":
+        from biblion.learning.activity import is_academic_question
+        return is_academic_question(question)
+    return False
+
+
+def _prepare(*, mode, question, module, resource, history, user, extra_resources, response_style, attachment,
+             resource_url):
+    """Everything up to the provider call. Returns (prep, None) or (None, failure)."""
     from biblion.ai import curriculum_context
 
     audience = _audience(user)
@@ -444,17 +539,29 @@ def _ask(*, mode, question, module, resource, history, user, extra_resources, re
 
     client = _get_client()
     if client is None:
-        return _failure(UNAVAILABLE_MESSAGE)
+        return None, _failure(UNAVAILABLE_MESSAGE)
 
-    turn_text = _build_current_turn(mode, user, module, resource, retrieved, question,
+    is_audio = attachment is not None and attachment[1].startswith("audio/")
+    extra_lines = []
+    if audience == "student":
+        extra_lines.append(prompts.tutor_line(mode, question, history, has_attachment=attachment is not None
+                                              and not is_audio))
+    extra_lines.append(prompts.confidence_line(retrieved))
+    turn_text = _build_current_turn(mode, user, module, resource, retrieved, privacy.redact(question, user),
                                     response_style=response_style, context=context, scope=scope,
-                                    audience=audience, answer_format=answer_format)
-    contents = _history_contents(history)
+                                    audience=audience, answer_format=answer_format, extra_lines=extra_lines)
+    contents = _history_contents(history, user=user)
     parts = [{"text": turn_text}]
     if attachment is not None:
         data, mime, name = attachment
-        parts[0]["text"] += f"\n\nATTACHED FILE: {name} ({mime}). Read it carefully and answer about it."
-        parts.append({"inline_data": {"mime_type": mime, "data": data}})
+        if is_audio:
+            parts[0]["text"] += (
+                "\n\nVOICE QUESTION: the question is in the attached recording (Swahili or English). Start your "
+                f"reply with one line `{HEARD_PREFIX} <what they said, word for word>`, then answer it in the "
+                "language they spoke.")
+        else:
+            parts[0]["text"] += f"\n\nATTACHED FILE: {privacy.redact(name, user)} ({mime}). Read it carefully and answer about it."
+        parts.append({"inline_data": {"mime_type": GEMINI_AUDIO_TYPES.get(mime, mime), "data": data}})
     contents.append({"role": "user", "parts": parts})
 
     from google.genai import types
@@ -470,11 +577,32 @@ def _ask(*, mode, question, module, resource, history, user, extra_resources, re
         variants.append(("web", {**base, "tools": [types.Tool(google_search=types.GoogleSearch())]}))
     variants.append(("plain", base))
 
+    url_for_resource = resource_url or _default_resource_url(audience)
+    citations = {}
+    for i, item in enumerate(retrieved.get("chunks") or [], start=1):
+        r = item["resource"]
+        citations[str(i)] = {"title": r.title, "url": url_for_resource(r.id)}
+    prospectus_labels = prospectus_source_labels(retrieved.get("prospectus_matches") or [])
+    for i, item in enumerate(prospectus_labels, start=1):
+        citations[f"P{i}"] = {"title": f"Prospectus: {item['title']}"}
+
+    return {
+        "client": client, "model_name": model_name, "contents": contents, "variants": variants,
+        "mode": mode, "question": question, "module": module, "audience": audience, "scope": scope,
+        "context": context, "retrieved": retrieved, "sources": sources, "general_guidance": general_guidance,
+        "answer_format": answer_format, "attachment": attachment, "is_audio": is_audio,
+        "citations": citations, "prospectus_labels": prospectus_labels,
+        "not_in_materials": _needs_not_in_materials(audience, scope, question, attachment, answer_format),
+    }, None
+
+
+def _ask_blocking(prep):
     deadline = time.monotonic() + _timeout_seconds()
+    client, model_name, contents = prep["client"], prep["model_name"], prep["contents"]
     response = raw_text = None
     used_web = False
     last_error = None
-    for name, config_kwargs in variants:
+    for name, config_kwargs in prep["variants"]:
         try:
             response, raw_text = _call_model(client, model_name, contents, config_kwargs, deadline)
             used_web = name == "web"
@@ -505,11 +633,182 @@ def _ask(*, mode, question, module, resource, history, user, extra_resources, re
             return _failure(EMPTY_MESSAGE)
         logger.warning("Gemini call failed: %s", type(last_error).__name__ if last_error else "unknown")
         return _failure(_provider_error_message(last_error) if last_error else GENERIC_ERROR_MESSAGE)
+    web_sources = _web_sources_from_response(response) if used_web else []
+    return _finish(prep, raw_text, web_sources)
 
+
+def _chunk_text(chunk):
+    try:
+        return getattr(chunk, "text", None) or ""
+    except Exception:  # noqa: BLE001 - the SDK raises on some blocked chunks
+        return ""
+
+
+def _stream_model(client, model_name, contents, config_kwargs, deadline):
+    """generate_content_stream with backoff on transient errors before the first chunk."""
+    from google.genai import types
+
+    attempt = 0
+    while True:
+        attempt += 1
+        remaining = deadline - time.monotonic()
+        if remaining < 3:
+            raise TimeoutError("AI request deadline reached")
+        config = types.GenerateContentConfig(
+            **config_kwargs, http_options=types.HttpOptions(timeout=int(remaining * 1000)))
+        started = False
+        try:
+            for chunk in client.models.generate_content_stream(model=model_name, contents=contents, config=config):
+                started = True
+                if time.monotonic() > deadline:
+                    raise TimeoutError("AI request deadline reached")
+                yield chunk
+            return
+        except Exception as error:
+            remaining = deadline - time.monotonic()
+            backoff = 1.5 * (2 ** (attempt - 1))
+            if started or attempt >= MAX_ATTEMPTS or not _is_transient(error) or remaining < backoff + 5:
+                raise
+            logger.warning("Transient AI provider error (%s); retrying in %.1fs.", type(error).__name__, backoff)
+            _sleep(backoff)
+
+
+def _ask_streaming(prep):
+    deadline = time.monotonic() + _timeout_seconds()
+    client, model_name, contents = prep["client"], prep["model_name"], prep["contents"]
+    last_error = None
+    for name, config_kwargs in prep["variants"]:
+        attempts = [config_kwargs]
+        while attempts:
+            kwargs = attempts.pop(0)
+            raw, sent, web_sources = "", "", []
+            try:
+                for chunk in _stream_model(client, model_name, contents, kwargs, deadline):
+                    if name == "web":
+                        for source in _web_sources_from_response(chunk):
+                            if source not in web_sources:
+                                web_sources.append(source)
+                    piece = _chunk_text(chunk)
+                    if not piece:
+                        continue
+                    raw += piece
+                    visible = stream_display(raw, prep)
+                    if visible.startswith(sent) and len(visible) > len(sent):
+                        yield {"type": "delta", "text": visible[len(sent):]}
+                        sent = visible
+                if not raw.strip():
+                    raise _EmptyAnswer("Empty response from Gemini")
+                visible = stream_display(raw, prep, final=True)
+                if visible.startswith(sent) and len(visible) > len(sent):
+                    yield {"type": "delta", "text": visible[len(sent):]}
+            except _EmptyAnswer as error:
+                last_error = error
+                break
+            except Exception as error:  # noqa: BLE001
+                last_error = error
+                if raw:
+                    logger.warning("Gemini stream broke off: %s", type(error).__name__)
+                    yield {"type": "error", "error": _provider_error_message(error)}
+                    return
+                if name == "web" and not _is_timeout(error):
+                    _remember_web_grounding_capability_error(error)
+                    break
+                if "thinking" in str(error).lower() and "thinking_config" in kwargs:
+                    attempts.append({k: v for k, v in kwargs.items() if k != "thinking_config"})
+                    continue
+                yield {"type": "error", "error": _provider_error_message(error)}
+                return
+            yield {"type": "done", "result": _finish(prep, raw, web_sources[:5] if name == "web" else [])}
+            return
+    if isinstance(last_error, _EmptyAnswer) or last_error is None:
+        yield {"type": "error", "error": EMPTY_MESSAGE}
+    else:
+        yield {"type": "error", "error": _provider_error_message(last_error)}
+
+
+HEARD_PREFIX = "HEARD:"
+
+
+def _split_heard(text):
+    """(transcript, rest) when the answer opens with the voice transcript line."""
+    stripped = (text or "").lstrip()
+    match = re.match(r"`?\**HEARD:\**\s*(.*?)`?\s*(?:\n|$)", stripped, flags=re.I)
+    if not match:
+        return "", text or ""
+    transcript = match.group(1).strip().strip('"“”').strip()
+    return transcript[:1000], stripped[match.end():]
+
+
+def stream_display(raw, prep, final=False):
+    """What the reader should see so far: transcript line, filler and follow-ups held back.
+
+    ``final`` is the last call, when nothing more is coming and nothing is held.
+    Trailing offers are removed only from the final answer HTML.
+    """
+    text = raw or ""
+    if prep.get("is_audio"):
+        if "\n" not in text.lstrip() and not final and len(text) < 600:
+            return ""
+        _, text = _split_heard(text)
+    if FOLLOWUP_MARKER in text:
+        text = text.split(FOLLOWUP_MARKER, 1)[0]
+    elif not final:
+        # Hold back a possible partial marker at the end.
+        for size in range(len(FOLLOWUP_MARKER), 0, -1):
+            if text.endswith(FOLLOWUP_MARKER[:size]):
+                text = text[:-size]
+                break
+    body = text.lstrip()
+    if not final and "\n" not in body and len(body) < 240:
+        return ""      # wait for the first line so a praise opener can be dropped
+    body = _strip_opener(body)
+    if prep.get("not_in_materials") and not body.startswith(prompts.NOT_IN_MATERIALS):
+        body = f"{prompts.NOT_IN_MATERIALS}\n\n{body}"
+    return body
+
+
+def _strip_opener(text):
+    """The opening half of strip_filler, safe to apply to a partial answer."""
+    from biblion.ai.rendering import _HERE_IS_LINE, _PRAISE_OPENER
+    value = text
+    for _ in range(2):
+        updated = _HERE_IS_LINE.sub("", _PRAISE_OPENER.sub("", value, count=1), count=1).lstrip()
+        if updated == value:
+            break
+        value = updated
+    if value[:1].islower():
+        value = value[0].upper() + value[1:]
+    return value
+
+
+def _source_note(sources, prospectus_sources, curriculum_sources, prep):
+    count = len(sources)
+    if count:
+        return f"{count} lecturer file{'' if count == 1 else 's'}"
+    if prospectus_sources:
+        return "prospectus"
+    if curriculum_sources:
+        return "module record"
+    if prep.get("is_audio"):
+        return "voice question"
+    if prep.get("attachment") is not None:
+        return "your attachment"
+    return "general knowledge"
+
+
+def _finish(prep, raw_text, web_sources):
+    from biblion.ai import curriculum_context
+
+    transcript = ""
+    if prep.get("is_audio"):
+        transcript, raw_text = _split_heard(raw_text)
     answer_text, followups = split_followups(raw_text)
+    answer_text = strip_filler(answer_text)
     if not answer_text:
         return _failure(EMPTY_MESSAGE)
-    web_sources = _web_sources_from_response(response) if used_web else []
+    if prep.get("not_in_materials") and not answer_text.startswith(prompts.NOT_IN_MATERIALS):
+        answer_text = f"{prompts.NOT_IN_MATERIALS}\n\n{answer_text}"
+    mode, answer_format, retrieved = prep["mode"], prep["answer_format"], prep["retrieved"]
     format_label = prompts.PROGRAMME_FORMAT_LABEL if answer_format == "programme" else None
 
     curriculum_sources, seen = [], set()
@@ -518,6 +817,8 @@ def _ask(*, mode, question, module, resource, history, user, extra_resources, re
         if m.id not in seen:
             seen.add(m.id)
             curriculum_sources.append({"module_id": m.id, "name": m.name, "code": m.code})
+    prospectus_sources = prep["prospectus_labels"]
+    source_note = _source_note(prep["sources"], prospectus_sources, curriculum_sources, prep)
 
     return {
         "ok": True,
@@ -525,18 +826,20 @@ def _ask(*, mode, question, module, resource, history, user, extra_resources, re
         "mode": mode,
         "answer_format": answer_format,
         "answer_text": answer_text,
-        "answer_html": render_ai_answer(answer_text, mode, format_label),
-        "sources": sources,
+        "answer_html": render_ai_answer(answer_text, mode, format_label, source_note, prep["citations"]),
+        "sources": prep["sources"],
         "web_sources": web_sources,
-        "general_guidance": general_guidance,
+        "general_guidance": prep["general_guidance"],
         "web_grounded": bool(web_sources),
-        "followups": followups or suggested_followups(question, mode, module),
-        "context_label": scope,
-        "context_label_text": curriculum_context.CONTEXT_LABELS[scope],
-        "curriculum_context": context.summary(),
+        "followups": followups or suggested_followups(prep["question"], mode, prep["module"]),
+        "context_label": prep["scope"],
+        "context_label_text": curriculum_context.CONTEXT_LABELS[prep["scope"]],
+        "curriculum_context": prep["context"].summary(),
         "curriculum_sources": curriculum_sources[:3],
-        "prospectus_sources": prospectus_source_labels(retrieved.get("prospectus_matches") or []),
+        "prospectus_sources": prospectus_sources,
         "retrieval_error": retrieved.get("retrieval_error", False),
+        "source_note": source_note,
+        "transcript": transcript,
     }
 
 

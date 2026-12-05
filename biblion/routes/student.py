@@ -25,10 +25,7 @@ from biblion.models import (
     RESOURCE_TYPES, Topic, StudentPreference, SavedItem, LearningEvent,
     LecturerAssignment, AcademicQuestion, QUESTION_STATUSES, ResourceStudySession, User, utcnow,
 )
-from biblion.learning.insights import (
-    personal_recommendations, record_learning_event, student_insights,
-    student_profile_summary,
-)
+from biblion.learning.insights import record_learning_event, student_insights
 from biblion.curriculum.hierarchy import (
     get_department_or_404, get_programme_or_404, get_level_or_404, get_semester_or_404,
     get_module_or_404, build_breadcrumbs, coming_soon_response,
@@ -38,6 +35,12 @@ from biblion.learning.activity import is_academic_question
 from biblion.messaging.notifications import notify
 
 student_bp = Blueprint("student", __name__)
+
+PRACTICE_TYPES = ("past_paper", "worked_example")
+# Reading order on a module page: text first, video last (opened on request).
+READING_ORDER = (
+    "notes", "revision", "book", "practical_guide", "presentation", "assignment", "other", "video",
+)
 
 
 @student_bp.before_request
@@ -148,59 +151,81 @@ def dashboard():
         if len(recent_downloads) >= 4:
             break
 
-    already_seen = seen_ids | seen_dl
-    recommended = [
-        item for item in personal_recommendations(current_user)
-        if item["resource"].id not in already_seen
-    ][:3]
-
     saved_resources = [
         item.resource for item in SavedItem.query.filter_by(student_id=current_user.id)
         .order_by(SavedItem.created_at.desc()).limit(4).all()
         if _open_to_student(item.resource)
     ]
-    saved_count = SavedItem.query.filter_by(student_id=current_user.id).count()
-    # Count in the database instead of loading every row: this page is the
-    # first thing students open, often on mobile data.
-    viewed_count = db.session.query(db.func.count(db.distinct(ResourceView.resource_id))).filter(
-        ResourceView.student_id == current_user.id
-    ).scalar()
-    downloaded_count = db.session.query(db.func.count(db.distinct(Download.resource_id))).filter(
-        Download.student_id == current_user.id
-    ).scalar()
-    academic_questions = LearningEvent.query.filter(
-        LearningEvent.student_id == current_user.id,
-        LearningEvent.event_type.in_(["academic_ai_question", "lecturer_question"]),
-    ).count()
-    dashboard_metrics = {
-        "resources_viewed": viewed_count,
-        "saved": saved_count,
-        "downloads": downloaded_count,
-        "ai_questions": academic_questions,
-    }
 
     from biblion.learning import recommendations
     curriculum = academic_context.describe_context(current_user)
-    module_resource_counts = {
-        module.id: sum(1 for resource in module.resources if resource.is_verified)
-        for module in curriculum["modules"]
-    }
+    module_ids = [module.id for module in curriculum["modules"]]
     return render_template(
         "student/dashboard.html",
         curriculum=curriculum,
-        module_resource_counts=module_resource_counts,
+        module_resource_counts=_verified_resource_counts(module_ids),
+        topic_coverage=topic_coverage(current_user.id, module_ids),
         curriculum_recommendations=recommendations.curriculum_recommendations(current_user),
         recommendation_note=recommendations.EVIDENCE_NOTE,
         latest_announcements=announcements.for_modules(
             [module.id for module in _accessible_semester_modules()], limit=3
         ),
-        continue_learning=continue_learning,
+        last_opened=continue_learning[0].resource if continue_learning else None,
+        continue_learning=continue_learning[1:4],
         recent_downloads=recent_downloads,
-        recommended=recommended,
         saved_resources=saved_resources,
-        dashboard_metrics=dashboard_metrics,
-        profile_summary=student_profile_summary(current_user),
     )
+
+
+def _verified_resource_counts(module_ids):
+    if not module_ids:
+        return {}
+    rows = (
+        db.session.query(Resource.module_id, db.func.count(Resource.id))
+        .filter(Resource.module_id.in_(module_ids), Resource.verification_status == "verified")
+        .group_by(Resource.module_id).all()
+    )
+    return dict(rows)
+
+
+def topic_coverage(student_id, module_ids):
+    """{module_id: (topics opened, published topics)} for plain coverage lines.
+
+    A topic counts as opened when the student opened a file filed under it or
+    marked the topic as studied. Nothing is scored or ranked.
+    """
+    if not module_ids:
+        return {}
+    totals = dict(
+        db.session.query(Topic.module_id, db.func.count(Topic.id))
+        .filter(Topic.module_id.in_(module_ids), Topic.is_published.is_(True))
+        .group_by(Topic.module_id).all()
+    )
+    opened = {}
+    viewed = (
+        db.session.query(Resource.module_id, Resource.topic_id)
+        .join(ResourceView, ResourceView.resource_id == Resource.id)
+        .filter(ResourceView.student_id == student_id, Resource.module_id.in_(module_ids),
+                Resource.topic_id.isnot(None))
+        .distinct().all()
+    )
+    studied = (
+        db.session.query(LearningEvent.module_id, LearningEvent.topic_id)
+        .filter(LearningEvent.student_id == student_id, LearningEvent.module_id.in_(module_ids),
+                LearningEvent.topic_id.isnot(None))
+        .distinct().all()
+    )
+    published = {
+        topic_id for (topic_id,) in db.session.query(Topic.id).filter(
+            Topic.module_id.in_(module_ids), Topic.is_published.is_(True))
+    }
+    for module_id, topic_id in list(viewed) + list(studied):
+        if topic_id in published:
+            opened.setdefault(module_id, set()).add(topic_id)
+    return {
+        module_id: (len(opened.get(module_id, ())), totals.get(module_id, 0))
+        for module_id in module_ids
+    }
 
 
 @student_bp.route("/learning-insights", methods=["GET", "POST"])
@@ -265,10 +290,10 @@ def save_resource(resource_id):
     existing = SavedItem.query.filter_by(student_id=current_user.id, resource_id=resource.id).first()
     if existing:
         db.session.delete(existing)
-        flash("Resource removed from your saved items.", "info")
+        flash("Removed from Saved.", "info")
     else:
         db.session.add(SavedItem(student_id=current_user.id, resource_id=resource.id, label=resource.title))
-        flash("Resource saved for later review.", "success")
+        flash("Saved. Text and PDF files also open offline on this device.", "success")
     db.session.commit()
     return redirect(request.referrer or url_for("student.resource_view", resource_id=resource.id))
 
@@ -457,32 +482,33 @@ def module_resources(module_id):
     topics = Topic.query.filter_by(
         module_id=module.id, is_published=True
     ).order_by(Topic.display_order, Topic.id).all()
-    grouped = OrderedDict()
-    for key, label in RESOURCE_TYPES:
-        items = [r for r in resources if r.resource_type == key]
-        if items:
-            grouped[label] = items
-    topic_groups = []
-    assigned_resource_ids = set()
-    for topic in topics:
+    # Past papers and worked examples lead the page; the rest follow by type,
+    # text first and video last so nothing heavy is the first thing offered.
+    practice = [r for r in resources if r.resource_type in PRACTICE_TYPES]
+    practice.sort(key=lambda r: (r.resource_type != "past_paper", r.topic_id or 0, r.title.lower()))
+    worked_by_topic = {}
+    for resource in practice:
+        if resource.resource_type == "worked_example":
+            worked_by_topic.setdefault(resource.topic_id, []).append(resource)
+    reading = [r for r in resources if r.resource_type not in PRACTICE_TYPES]
+    type_labels = dict(RESOURCE_TYPES)
+
+    def albums_for(items):
         albums = OrderedDict()
-        for key, label in RESOURCE_TYPES:
-            items = [
-                resource for resource in resources
-                if resource.topic_id == topic.id and resource.resource_type == key
-            ]
-            if items:
-                albums[label] = items
-                assigned_resource_ids.update(resource.id for resource in items)
-        topic_groups.append({"topic": topic, "albums": albums})
-    unassigned_albums = OrderedDict()
-    for key, label in RESOURCE_TYPES:
-        items = [
-            resource for resource in resources
-            if resource.id not in assigned_resource_ids and resource.resource_type == key
-        ]
-        if items:
-            unassigned_albums[label] = items
+        for key in READING_ORDER:
+            group = [resource for resource in items if resource.resource_type == key]
+            if group:
+                albums[type_labels.get(key, key)] = group
+        return albums
+
+    topic_groups = [
+        {"topic": topic, "albums": albums_for([r for r in reading if r.topic_id == topic.id])}
+        for topic in topics
+    ]
+    topic_ids = {topic.id for topic in topics}
+    unassigned_albums = albums_for([r for r in reading if r.topic_id not in topic_ids])
+    grouped = albums_for(reading)
+    opened, topic_total = topic_coverage(current_user.id, [module.id]).get(module.id, (0, 0))
 
     breadcrumbs = build_breadcrumbs(
         "student", department=department, programme=programme, level=level,
@@ -493,6 +519,8 @@ def module_resources(module_id):
         module=module, department=department, programme=programme, level=level,
         semester=semester, grouped=grouped, topics=topics, total_count=len(resources),
         topic_groups=topic_groups, unassigned_albums=unassigned_albums,
+        practice=practice, worked_by_topic=worked_by_topic,
+        topics_opened=opened, topic_total=topic_total,
         breadcrumbs=breadcrumbs,
         module_announcements=announcements.for_modules([module.id], limit=3),
     )
@@ -550,11 +578,31 @@ def resource_view(resource_id):
         department=department, programme=programme, level=level, semester=semester,
         breadcrumbs=breadcrumbs, already_downloaded=already_downloaded,
         preview_kind=preview_kind, preview_html=preview_html, is_saved=is_saved,
+        offline_file_url=_offline_file_url(resource, is_saved),
         study_start_url=url_for("student.start_resource_study", resource_id=resource.id),
         study_heartbeat_template=url_for(
             "student.heartbeat_resource_study", token="STUDY_TOKEN"
         ),
     )
+
+
+OFFLINE_FILE_EXTENSIONS = {"pdf", "txt", "md"}
+OFFLINE_FILE_MAX_BYTES = 15 * 1024 * 1024
+
+
+def _offline_file_url(resource, kept):
+    """Saved text/PDF files the service worker may keep for offline reading.
+
+    The copy lives in this browser's private cache and is deleted on sign-out.
+    Video and very large files are never stored automatically.
+    """
+    if not kept or not resource.stored_filename:
+        return None
+    if resource.file_extension not in OFFLINE_FILE_EXTENSIONS:
+        return None
+    if resource.file_size_bytes and resource.file_size_bytes > OFFLINE_FILE_MAX_BYTES:
+        return None
+    return url_for("student.resource_file", resource_id=resource.id)
 
 
 @student_bp.route("/resource/<int:resource_id>/study/start", methods=["POST"])
@@ -636,8 +684,7 @@ def resource_file(resource_id):
 def resource_download(resource_id):
     resource = _student_resource_or_404(resource_id)
     if not resource.stored_filename:
-        flash("This is an external reference link, not a downloadable file. Use "
-              "\u201cOpen External Resource\u201d instead.", "info")
+        flash("This is a link, not a file. Use Open link instead.", "info")
         return redirect(url_for("student.resource_view", resource_id=resource.id))
 
     db.session.add(Download(student_id=current_user.id, resource_id=resource.id))

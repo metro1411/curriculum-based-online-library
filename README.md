@@ -55,7 +55,7 @@ Environment variables or a `.env` file; `.env.example` documents each one. Never
 | `SMTP_*`, `MAIL_FROM`, `PUBLIC_BASE_URL` | Optional email notifications |
 | `SOMA_*` | Read-only student-records adapter; reports "not configured" until the institution supplies an API |
 
-Schedule `flask send-study-reminders` daily to send optional study reminders.
+Schedule `flask --app app send-study-reminders` daily: it tells students about new lecturer files in their modules, and sends nothing when there are none.
 
 ## Deploy and uptime
 

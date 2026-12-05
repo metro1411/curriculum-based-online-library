@@ -3,11 +3,10 @@
 {% import "partials/resource_card.html" as rc %}
 {% block title %}Downloads | {{ app_name }}{% endblock %}
 {% block content %}
-<div class="container fade-in">
+<div class="container">
   <div class="page-header">
-    <span class="page-header__eyebrow">My library</span>
     <h1>Downloads</h1>
-    <p>Everything you have downloaded, newest first.</p>
+    <p>Newest first.</p>
   </div>
 
   {% if not downloads %}

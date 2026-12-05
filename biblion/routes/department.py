@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 
-from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
+from flask import Blueprint, Response, abort, current_app, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 from sqlalchemy import case, exists, func
 
@@ -19,6 +19,7 @@ from biblion.curriculum import prospectus as svc
 from biblion.curriculum import student_context as academic_context
 from biblion.extensions import db
 from biblion.messaging.notifications import notify
+from biblion.learning.insights import coverage_csv, coverage_rows, coverage_summary
 from biblion.models import (
     AcademicQuestion, AcademicYear, AuditLog, IntegrationSyncLog, LecturerAssignment, LecturerRequest,
     Module, NtaLevel, Programme, Resource, Semester, StudentModuleRegistration, Topic, User, utcnow,
@@ -136,7 +137,22 @@ def dashboard():
                 .order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).limit(8).all()),
         current_year=AcademicYear.query.filter_by(department_id=department.id, is_current=True).first(),
         live=svc.live_version(),
+        coverage=coverage_summary(department_id=department.id, by="programme"),
     )
+
+
+@department_bp.route("/coverage.csv")
+def coverage_export():
+    """Every live module in the HOD's own department, as CSV."""
+    department = _department()
+    body = coverage_csv(coverage_rows(department_id=department.id),
+                        level_name=current_app.config["INSTITUTION"]["level_name"])
+    record_audit("coverage_exported", "department", target_id=department.id, target_label=department.name,
+                 department_id=department.id)
+    db.session.commit()
+    filename = f"{department.slug}-module-coverage-{utcnow().date().isoformat()}.csv"
+    return Response(body, mimetype="text/csv", headers={
+        "Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"})
 
 
 # ---------------------------------------------------------------------------

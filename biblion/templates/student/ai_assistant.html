@@ -5,7 +5,8 @@
 
 {% macro message_actions() -%}
 <div class="ai-msg__actions">
-  <button type="button" class="ai-icon-btn" data-copy-answer title="Copy answer" aria-label="Copy answer">{{ icons.icon('file-text', size=15) }}<span>Copy</span></button>
+  <button type="button" class="ai-icon-btn" data-copy-answer title="Copy answer" aria-label="Copy answer">{{ icons.icon('copy', size=15) }}<span>Copy</span></button>
+  <button type="button" class="ai-icon-btn" data-read-aloud title="Read aloud" aria-label="Read aloud" aria-pressed="false" hidden>{{ icons.icon('volume', size=15) }}<span data-read-label>Read aloud</span></button>
   <button type="button" class="ai-icon-btn" data-regenerate title="Regenerate" aria-label="Regenerate answer">{{ icons.icon('refresh', size=15) }}<span>Regenerate</span></button>
   <span class="ai-msg__divider" aria-hidden="true"></span>
   <button type="button" class="ai-icon-btn" data-rating="5" title="Helpful" aria-label="Helpful">{{ icons.icon('thumbs-up', size=15) }}</button>
@@ -51,6 +52,7 @@
      data-available="{{ 'true' if ai_available else 'false' }}"
      data-ask-url="{{ url_for('ai.ask') }}"
      data-regenerate-url="{{ url_for('ai.regenerate') }}"
+     data-stream-url="{{ url_for('ai.stream') }}"
      data-feedback-url="{{ url_for('ai.feedback') }}"
      data-rename-url="{{ url_for('ai.rename_conversation', conversation_id=0) }}"
      data-delete-url="{{ url_for('ai.delete_conversation', conversation_id=0) }}"
@@ -130,16 +132,19 @@
         {% if not chat_messages %}
           {% if ai_available %}
           <div class="ai-empty" data-ai-empty-state>
-            <span class="ai-empty__mark">{{ icons.icon('message', size=24) }}</span>
-            <h2>{{ 'What are you preparing?' if is_lecturer else 'What would you like to learn?' }}</h2>
+            <h2>Ask about a module</h2>
             <p>
               {% if is_lecturer %}
                 {% if modules %}Answers are grounded in the modules you teach and the {{ institution.short_name }} prospectus.{% else %}You have no approved modules yet, so answers are general. Claim a module in Module workspace.{% endif %}
-              {% else %}Answers use your lecturers' material first, then the {{ institution.short_name }} prospectus.{% endif %}
+              {% else %}Answers use your lecturers' files first, then the {{ institution.short_name }} prospectus.{% endif %}
             </p>
-            <div class="ai-empty__prompts">
+            <div class="ai-empty__actions">
               {% for p in example_prompts %}
-              <button type="button" class="ai-prompt" data-suggest="{{ p.text }}" data-suggest-mode="{{ p.mode }}"><strong>{{ p.title }}</strong><span>{{ p.text }}</span></button>
+              {% if p.prefill %}
+              <button type="button" class="ai-action" data-prefill="{{ p.prefill }}" data-suggest-mode="{{ p.mode }}">{{ p.title }}</button>
+              {% else %}
+              <button type="button" class="ai-action" data-suggest="{{ p.text }}" data-suggest-mode="{{ p.mode }}" title="{{ p.text }}">{{ p.title }}</button>
+              {% endif %}
               {% endfor %}
             </div>
           </div>
@@ -177,8 +182,19 @@
         <label class="sr-only" for="ai-input">Message {{ ai_name }}</label>
         <textarea id="ai-input" class="ai-composer__input" data-chat-input rows="1" maxlength="4000" placeholder="{{ 'Ask for a lesson plan, objectives or a test…' if is_lecturer else 'Ask anything about your modules…' }}"></textarea>
         <input type="file" data-chat-attach accept="image/png,image/jpeg,image/webp,application/pdf" hidden>
+        <input type="file" data-camera-input accept="image/*" capture="environment" hidden>
+        <div class="ai-recorder" data-recorder hidden>
+          <span class="ai-recorder__dot" aria-hidden="true"></span>
+          <span class="ai-recorder__time" data-recorder-time aria-live="off">0:00</span>
+          <span class="ai-recorder__label">Recording your question</span>
+          <button type="button" class="btn btn-ghost btn-sm" data-recorder-cancel>Cancel</button>
+          <button type="button" class="btn btn-primary btn-sm" data-recorder-send>Send</button>
+        </div>
         <div class="ai-composer__bar">
           <button type="button" class="ai-icon-btn" data-chat-attach-button aria-label="Attach an image or PDF" title="Attach an image or PDF (max 8 MB)">{{ icons.icon('paperclip', size=17) }}</button>
+          <button type="button" class="ai-icon-btn" data-camera-open aria-label="Take a photo" title="Take a photo">{{ icons.icon('camera', size=17) }}</button>
+          <button type="button" class="ai-icon-btn" data-dictate aria-label="Dictate" aria-pressed="false" title="Dictate into the message box" hidden>{{ icons.icon('mic', size=17) }}</button>
+          <button type="button" class="ai-icon-btn" data-voice-question aria-label="Ask by voice" title="Ask by voice (English or Swahili)" hidden>{{ icons.icon('waveform', size=17) }}</button>
           <span class="ai-composer__hint">Enter to send · Shift + Enter for a new line</span>
           <button type="submit" class="btn btn-primary btn-icon ai-composer__send" data-chat-send aria-label="Send">
             <span class="ai-composer__send-icon">{{ icons.icon('send', size=17) }}</span>
@@ -186,12 +202,23 @@
           </button>
         </div>
       </form>
-      <p class="ai-disclosure">{{ ai_name }} can make mistakes. Check important details with your {{ 'department' if is_lecturer else 'lecturer' }}. Attachments are not stored.</p>
+      <p class="ai-disclosure">{{ ai_name }} can make mistakes. Check important details with your {{ 'department' if is_lecturer else 'lecturer' }}. Questions go to Google Gemini; photos, files and voice recordings are not stored.</p>
     </div>
     {% else %}
     {% if chat_messages %}<div class="ai-dock"><p class="ai-offline-note">{{ icons.icon('alert-circle', size=15) }} {{ ai_name }} is offline. Past conversations stay readable.</p></div>{% endif %}
     {% endif %}
   </section>
+
+  <div class="ai-camera" data-camera role="dialog" aria-modal="true" aria-label="Take a photo" hidden>
+    <video class="ai-camera__video" data-camera-video playsinline muted></video>
+    <p class="ai-camera__message" data-camera-message hidden></p>
+    <div class="ai-camera__bar">
+      <button type="button" class="btn btn-ghost btn-sm ai-camera__btn" data-camera-close>Cancel</button>
+      <button type="button" class="ai-camera__shutter" data-camera-capture aria-label="Take photo"></button>
+      <button type="button" class="btn btn-ghost btn-sm btn-icon ai-camera__btn" data-camera-switch aria-label="Switch camera" hidden>{{ icons.icon('switch-camera', size=18) }}</button>
+      <button type="button" class="btn btn-ghost btn-sm ai-camera__btn" data-camera-file hidden>Choose a photo</button>
+    </div>
+  </div>
 
   <template data-tpl-actions>{{ message_actions() }}</template>
   <template data-tpl-avatar>{{ icons.icon('message', size=15) }}</template>

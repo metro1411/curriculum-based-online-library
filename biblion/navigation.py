@@ -69,7 +69,7 @@ _STUDENT = (
     )),
     NavSection("Progress", (
         NavItem("Insights", "student.learning_insights", "bar-chart",
-                hint="Streaks, goals and topic mastery"),
+                hint="What you've opened in each module"),
         NavItem("Downloads", "student.downloads", "download", hint="Files saved for offline study"),
         NavItem("Search", "student.search", "search", hint="Search this semester's materials"),
     )),

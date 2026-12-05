@@ -7,6 +7,8 @@
   <meta name="description" content="{{ app_tagline }}">
   <meta name="theme-color" content="#0f766e">
   <meta name="csrf-token" content="{{ csrf_token() }}">
+  {# Offline copies are tied to one account; the service worker wipes them when this changes. #}
+  <meta name="offline-owner" content="{{ ('u' ~ current_user.id) if current_user.is_authenticated else '' }}">
   <link rel="icon" href="{{ url_for('static', filename='img/icon.svg') }}" type="image/svg+xml">
   <link rel="icon" href="{{ url_for('static', filename='img/favicon-32.png') }}" sizes="32x32" type="image/png">
   <link rel="apple-touch-icon" href="{{ url_for('static', filename='img/apple-touch-icon.png') }}">

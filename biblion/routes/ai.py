@@ -11,10 +11,11 @@ Every JSON endpoint answers with JSON, including on provider or database
 failures, so the chat never shows a server error page.
 """
 
+import json
 import logging
 
 from flask import (
-    Blueprint, abort, flash, jsonify, redirect, render_template, request, url_for,
+    Blueprint, Response, abort, flash, jsonify, redirect, render_template, request, stream_with_context, url_for,
 )
 from flask_login import current_user, login_required
 
@@ -183,6 +184,7 @@ def _answer_payload(result, message_id):
         "curriculum_context": result.get("curriculum_context"),
         "curriculum_sources": result.get("curriculum_sources", []),
         "prospectus_sources": result.get("prospectus_sources", []),
+        "transcript": result.get("transcript") or "",
     }
 
 
@@ -219,18 +221,13 @@ def _example_prompts(audience, modules, selected_module):
             {"mode": "assessment", "title": "Assessment", "text": f"Set a 20-mark test on {module.name} with a marking scheme."},
             {"mode": "explain_students", "title": "Explain for students", "text": f"Explain {subject} for my students."},
         ]
-    if module is None:
-        return [
-            {"mode": "explain", "title": "My programme", "text": "Which modules are in my programme this semester?"},
-            {"mode": "explain", "title": "Exam rules", "text": "What happens if I miss an end of semester examination?"},
-            {"mode": "explain", "title": "GPA", "text": "How is the GPA computed?"},
-        ]
-    return [
-        {"mode": "explain", "title": "Explain", "text": f"Explain {subject} step by step."},
-        {"mode": "quiz", "title": "Quiz me", "text": f"Quiz me on {module.name}."},
-        {"mode": "revision", "title": "Revision sheet", "text": f"Make a revision sheet for {module.name}."},
-        {"mode": "explain", "title": "Exam rules", "text": "What happens if I miss an end of semester examination?"},
-    ]
+    # Students: three short actions. With a module they send at once; without
+    # one they start the sentence in the composer for the student to finish.
+    explain = ({"mode": "explain", "title": "Explain a topic", "text": f"Explain {subject} step by step."}
+               if module is not None else {"mode": "explain", "title": "Explain a topic", "prefill": "Explain "})
+    quiz = ({"mode": "quiz", "title": "Quiz me", "text": f"Quiz me on {module.name}."}
+            if module is not None else {"mode": "quiz", "title": "Quiz me", "prefill": "Quiz me on "})
+    return [explain, {"mode": "solve", "title": "Check my working", "prefill": "Check my working: "}, quiz]
 
 
 # ---------------------------------------------------------------------------
@@ -343,19 +340,33 @@ def _response_style(raw):
     return raw if raw in ai_engine.RESPONSE_STYLES else "guided"
 
 
-@ai_bp.route("/ask", methods=["POST"])
-def ask():
-    if not ai_engine.is_available():
-        return _error(ai_engine.UNAVAILABLE_MESSAGE, 503)
+class _Problem(Exception):
+    """A request that cannot be answered; carries the JSON error response."""
 
+    def __init__(self, message, status):
+        super().__init__(message)
+        self.response = _error(message, status)
+
+
+def _json_body():
     data = request.get_json(silent=True)
-    if not isinstance(data, dict):
-        data = {}
+    return data if isinstance(data, dict) else {}
+
+
+def _resource_url_for_user(resource_id):
+    try:
+        return _resource_url(resource_id)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _parse_ask(data):
+    """Validate an ask request. Returns the engine arguments plus what saving needs."""
     question = data.get("message") if isinstance(data.get("message"), str) else ""
     question = question.strip()
     mode, problem = _validated_mode(data.get("mode"))
     if problem:
-        return problem
+        raise _Problem(problem[0].get_json()["error"], problem[1])
     response_style = _response_style(data.get("response_style"))
 
     attachment = None
@@ -363,28 +374,30 @@ def ask():
         try:
             attachment = ai_engine.read_attachment(data["attachment"])
         except ValueError as error:
-            return _error(str(error), 400)
-        question = question or "Explain this attachment."
+            raise _Problem(str(error), 400) from None
+        if not question:
+            question = ("Answer the question in this voice recording." if ai_engine.is_audio_attachment(attachment)
+                        else "Explain this attachment.")
     if not question:
-        return _error("Please type a question or request first.", 400)
+        raise _Problem("Please type a question or request first.", 400)
     if len(question) > MAX_QUESTION_CHARS:
-        return _error("That message is too long. Please shorten it.", 400)
+        raise _Problem("That message is too long. Please shorten it.", 400)
 
     module_id, resource_id = _to_int(data.get("module_id")), _to_int(data.get("resource_id"))
     module = db.session.get(Module, module_id) if module_id else None
     resource = db.session.get(Resource, resource_id) if resource_id else None
     if module_id and module is None:
-        return _error("That module was not found.", 404)
+        raise _Problem("That module was not found.", 404)
     if resource_id and (resource is None or not _can_use_resource(resource)):
-        return _error("That resource is not available to you.", 404)
+        raise _Problem("That resource is not available to you.", 404)
     if resource and module is None:
         module = resource.module
     if resource and module and resource.module_id != module.id:
-        return _error("The selected resource does not belong to this module.", 400)
+        raise _Problem("The selected resource does not belong to this module.", 400)
     if module and not _can_use_module(module):
         if current_user.is_lecturer:
-            return _error("Choose one of the modules you are approved to teach.", 403)
-        return _error("Choose a module from your current academic semester.", 403)
+            raise _Problem("Choose one of the modules you are approved to teach.", 403)
+        raise _Problem("Choose a module from your current academic semester.", 403)
 
     conversation = _own_conversation(_to_int(data.get("conversation_id")))
     history = [{"role": m.role, "content": m.content} for m in conversation.messages] if conversation else []
@@ -396,19 +409,32 @@ def ask():
             db.session.add(preference)
         preference.response_style = response_style
 
-    try:
-        result = ai_engine.ask(
-            mode=mode, question=question, module=module, resource=resource,
-            history=history, student=current_user, response_style=response_style, attachment=attachment,
-        )
-    except Exception:  # noqa: BLE001 - ai_engine.ask should never raise; belt and braces
-        logger.exception("AI ask failed")
-        result = {"ok": False, "error": ai_engine.GENERIC_ERROR_MESSAGE}
-    if not result.get("ok"):
-        db.session.rollback()
-        return _error(result.get("error") or ai_engine.GENERIC_ERROR_MESSAGE, 503)
+    typed = question if not (attachment and question in (
+        "Answer the question in this voice recording.", "Explain this attachment.")) else ""
+    return {
+        "engine": dict(mode=mode, question=question, module=module, resource=resource, history=history,
+                       student=current_user, response_style=response_style, attachment=attachment,
+                       resource_url=_resource_url_for_user),
+        "conversation": conversation, "module": module, "mode": mode, "question": question,
+        "typed": typed, "attachment": attachment,
+    }
 
-    stored_question = f"{question}\n\n[Attached: {attachment[2]}]" if attachment is not None else question
+
+def _stored_question(parsed, result):
+    attachment = parsed["attachment"]
+    if attachment is None:
+        return parsed["question"]
+    if ai_engine.is_audio_attachment(attachment):
+        heard = (result.get("transcript") or "").strip()
+        spoken = f"Voice question: {heard}" if heard else "Voice question"
+        return f"{parsed['typed']}\n\n{spoken}".strip() if parsed["typed"] else spoken
+    return f"{parsed['question']}\n\n[Attached: {attachment[2]}]"
+
+
+def _save_new_answer(parsed, result):
+    """Store the question and answer. Returns the JSON payload; raises _Problem."""
+    conversation, module, mode = parsed["conversation"], parsed["module"], parsed["mode"]
+    stored_question = _stored_question(parsed, result)
     try:
         if conversation is None:
             conversation = AIConversation(student_id=current_user.id, module_id=module.id if module else None,
@@ -431,64 +457,46 @@ def ask():
         )
         db.session.add(assistant_message)
         if current_user.is_student:
-            _record_question(question, module)
+            spoken = (result.get("transcript") or "").strip()
+            _record_question(parsed["typed"] or spoken or parsed["question"], module)
         db.session.commit()
     except Exception:  # noqa: BLE001
         db.session.rollback()
         logger.exception("Could not save the AI conversation")
-        return _error("The answer could not be saved. Please try again.", 503)
+        raise _Problem("The answer could not be saved. Please try again.", 503) from None
 
     payload = _answer_payload(result, assistant_message.id)
-    payload.update(conversation_id=conversation.id, conversation_title=conversation.title)
-    return jsonify(payload)
+    payload.update(conversation_id=conversation.id, conversation_title=conversation.title,
+                   user_text=stored_question)
+    return payload
 
 
-def _record_question(question, module):
-    event_module = module or next(iter(_student_modules()), None)
-    if event_module and is_academic_question(question, has_module_context=bool(module)):
-        record_learning_event(
-            current_user.id, event_module.id, "academic_ai_question", duration_minutes=0,
-            detail=f"Private academic question · {module.name}" if module else "Private general academic question",
-            qualifies_for_streak=True,
-        )
-
-
-@ai_bp.route("/regenerate", methods=["POST"])
-def regenerate():
-    """Replace the most recent answer without duplicating the user's prompt."""
-    if not ai_engine.is_available():
-        return _error(ai_engine.UNAVAILABLE_MESSAGE, 503)
-    data = request.get_json(silent=True)
-    if not isinstance(data, dict):
-        data = {}
+def _parse_regenerate(data):
     response_style = _response_style(data.get("response_style"))
-
     conversation = _own_conversation(_to_int(data.get("conversation_id")))
     if conversation is None:
-        return _error("That conversation was not found.", 404)
+        raise _Problem("That conversation was not found.", 404)
     messages = list(conversation.messages)
     if len(messages) < 2 or messages[-1].role != "assistant":
-        return _error("There is no answer to regenerate.", 400)
+        raise _Problem("There is no answer to regenerate.", 400)
     user_index = next((i for i in range(len(messages) - 2, -1, -1) if messages[i].role == "user"), None)
     if user_index is None:
-        return _error("The original question could not be found.", 400)
-
+        raise _Problem("The original question could not be found.", 400)
     module = conversation.module
     if module and not _can_use_module(module):
-        return _error("This conversation is outside your current modules.", 403)
+        raise _Problem("This conversation is outside your current modules.", 403)
     mode = conversation.mode if conversation.mode in _modes() else ai_engine.default_mode_for(_audience())
     question = messages[user_index].content
     history = [{"role": m.role, "content": m.content} for m in messages[:user_index]]
-    try:
-        result = ai_engine.ask(mode=mode, question=question, module=module, history=history,
-                               student=current_user, response_style=response_style)
-    except Exception:  # noqa: BLE001
-        logger.exception("AI regenerate failed")
-        result = {"ok": False, "error": ai_engine.GENERIC_ERROR_MESSAGE}
-    if not result.get("ok"):
-        return _error(result.get("error") or ai_engine.GENERIC_ERROR_MESSAGE, 503)
+    return {
+        "engine": dict(mode=mode, question=question, module=module, history=history, student=current_user,
+                       response_style=response_style, resource_url=_resource_url_for_user),
+        "conversation": conversation, "assistant_message": messages[-1],
+    }
 
-    assistant_message = messages[-1]
+
+def _save_regenerated(parsed, result):
+    conversation, assistant_message = parsed["conversation"], parsed["assistant_message"]
     try:
         AIAnswerFeedback.query.filter_by(message_id=assistant_message.id).delete()
         assistant_message.content = result["answer_text"]
@@ -501,8 +509,112 @@ def regenerate():
     except Exception:  # noqa: BLE001
         db.session.rollback()
         logger.exception("Could not save the regenerated answer")
-        return _error("The answer could not be saved. Please try again.", 503)
-    return jsonify(_answer_payload(result, assistant_message.id))
+        raise _Problem("The answer could not be saved. Please try again.", 503) from None
+    return _answer_payload(result, assistant_message.id)
+
+
+def _blocking(parse, save, label):
+    if not ai_engine.is_available():
+        return _error(ai_engine.UNAVAILABLE_MESSAGE, 503)
+    try:
+        parsed = parse(_json_body())
+    except _Problem as problem:
+        db.session.rollback()
+        return problem.response
+    try:
+        result = ai_engine.ask(**parsed["engine"])
+    except Exception:  # noqa: BLE001 - ai_engine.ask should never raise; belt and braces
+        logger.exception("AI %s failed", label)
+        result = {"ok": False, "error": ai_engine.GENERIC_ERROR_MESSAGE}
+    if not result.get("ok"):
+        db.session.rollback()
+        return _error(result.get("error") or ai_engine.GENERIC_ERROR_MESSAGE, 503)
+    try:
+        return jsonify(save(parsed, result))
+    except _Problem as problem:
+        return problem.response
+
+
+@ai_bp.route("/ask", methods=["POST"])
+def ask():
+    return _blocking(_parse_ask, _save_new_answer, "ask")
+
+
+@ai_bp.route("/regenerate", methods=["POST"])
+def regenerate():
+    """Replace the most recent answer without duplicating the user's prompt."""
+    return _blocking(_parse_regenerate, _save_regenerated, "regenerate")
+
+
+def _ndjson(event):
+    return json.dumps(event, ensure_ascii=False) + "\n"
+
+
+@ai_bp.route("/stream", methods=["POST"])
+def stream():
+    """Ask (or regenerate with ``"regenerate": true``) and stream the answer.
+
+    Validation errors come back as ordinary JSON with a 4xx/503 status. Once
+    streaming starts the body is newline-delimited JSON: ``{"type": "delta",
+    "text": ...}`` lines, then one ``{"type": "done", ...answer payload}`` or
+    ``{"type": "error", "error": ...}`` line. Nothing is saved for an answer
+    that fails or is stopped.
+    """
+    if not ai_engine.is_available():
+        return _error(ai_engine.UNAVAILABLE_MESSAGE, 503)
+    data = _json_body()
+    regenerating = data.get("regenerate") is True
+    parse, save = (_parse_regenerate, _save_regenerated) if regenerating else (_parse_ask, _save_new_answer)
+    try:
+        parse(data)
+    except _Problem as problem:
+        db.session.rollback()
+        return problem.response
+    db.session.commit()
+
+    def events():
+        try:
+            # stream_with_context runs this in a fresh app context (and database
+            # session), so the request is parsed again here: objects loaded above
+            # are detached by now, including the signed-in user.
+            user = current_user._get_current_object()
+            if user not in db.session:
+                db.session.add(user)
+            parsed = parse(data)
+            for event in ai_engine.ask_stream(**parsed["engine"]):
+                if event["type"] == "delta":
+                    yield _ndjson(event)
+                elif event["type"] == "error":
+                    db.session.rollback()
+                    yield _ndjson({"type": "error", "error": event["error"]})
+                    return
+                else:
+                    try:
+                        payload = save(parsed, event["result"])
+                    except _Problem as problem:
+                        yield _ndjson({"type": "error", "error": str(problem)})
+                        return
+                    yield _ndjson({"type": "done", **payload})
+                    return
+            yield _ndjson({"type": "error", "error": ai_engine.GENERIC_ERROR_MESSAGE})
+        except Exception:  # noqa: BLE001 - a broken stream still ends with a JSON line
+            db.session.rollback()
+            logger.exception("AI stream failed")
+            yield _ndjson({"type": "error", "error": ai_engine.GENERIC_ERROR_MESSAGE})
+
+    return Response(stream_with_context(events()), mimetype="application/x-ndjson",
+                    headers={"Cache-Control": "no-cache, no-store", "X-Accel-Buffering": "no"})
+
+
+def _record_question(question, module):
+    event_module = module or next(iter(_student_modules()), None)
+    if event_module and is_academic_question(question, has_module_context=bool(module)):
+        record_learning_event(
+            current_user.id, event_module.id, "academic_ai_question", duration_minutes=0,
+            detail=f"Private academic question · {module.name}" if module else "Private general academic question",
+            qualifies_for_streak=True,
+        )
+
 
 
 # ---------------------------------------------------------------------------

@@ -1,37 +1,38 @@
 {% extends "base.html" %}
 {% import "partials/icons.html" as icons %}
 {% import "partials/resource_card.html" as rc %}
-{% block title %}{{ resource.title }} — {{ app_name }}{% endblock %}
+{% import "partials/share.html" as share %}
+{% block title %}{{ resource.title }} | {{ app_name }}{% endblock %}
 {% block content %}
-<div class="container fade-in" data-study-root data-study-start-url="{{ study_start_url }}" data-study-heartbeat-template="{{ study_heartbeat_template }}">
+<div class="container" data-study-root data-study-start-url="{{ study_start_url }}" data-study-heartbeat-template="{{ study_heartbeat_template }}"{% if offline_file_url %} data-offline-file="{{ offline_file_url }}"{% endif %} data-offline-page>
 
   <div class="resource-view-header">
     <div class="resource-view-header__title">
-      <span class="resource-view-header__icon">{{ icons.icon(rc.resource_type_icon(resource.resource_type)|trim, size=26) }}</span>
       <div>
+        <div class="module-code-line"><a href="{{ url_for('student.module_resources', module_id=module.id) }}">{{ module.code ~ ' ' if module.code }}{{ module.name }}</a></div>
         <h1>{{ resource.title }}</h1>
-        <div class="context-pills">
-          <span class="context-pill">{{ resource.type_label }}</span>
-          {% if resource.is_verified %}
-            <span class="badge badge-verified">{{ icons.icon('shield-check', size=12) }} Verified</span>
-          {% else %}
-            <span class="badge badge-pending">{{ icons.icon('clock', size=12) }} Pending review</span>
-          {% endif %}
-          {% if already_downloaded %}<span class="badge badge-neutral">{{ icons.icon('check-circle', size=12) }} Downloaded</span>{% endif %}
-        </div>
+        <p class="resource-card__meta">
+          <span>{{ resource.type_label }}</span>
+          {% if resource.file_size_bytes %}<span>{{ resource.file_size_bytes|filesize }}</span>{% endif %}
+          <span>{{ resource.uploaded_by.full_name }}</span>
+          {% if resource.is_verified %}<span class="badge badge-verified">{{ icons.icon('check', size=12) }} Approved for this module</span>{% endif %}
+          {% if already_downloaded %}<span>Downloaded</span>{% endif %}
+          {% if offline_file_url %}<span data-offline-status hidden>Opens offline on this device</span>{% endif %}
+        </p>
       </div>
     </div>
     <div class="resource-view-header__actions">
       {% if resource.stored_filename %}
-      <a class="btn btn-primary" href="{{ url_for('student.resource_download', resource_id=resource.id) }}">{{ icons.icon('download', size=16) }} Download</a>
-      {% else %}
+      <a class="btn btn-primary" href="{{ url_for('student.resource_download', resource_id=resource.id) }}">{{ icons.icon('download', size=16) }} {{ rc.download_label(resource) }}</a>
+      {% elif resource.external_url %}
       <a class="btn btn-primary" href="{{ resource.external_url }}" target="_blank" rel="noopener">{{ icons.icon('external-link', size=16) }} Open link</a>
       {% endif %}
-      <a class="btn btn-secondary" href="{{ url_for('ai.assistant', resource_id=resource.id) }}">{{ icons.icon('message', size=16) }} Ask {{ ai_name }}</a>
+      <a class="btn btn-secondary" href="{{ url_for('ai.assistant', resource_id=resource.id) }}">{{ icons.icon('message', size=16) }} Ask about this file</a>
       <form method="POST" action="{{ url_for('student.save_resource', resource_id=resource.id) }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button class="btn btn-ghost" type="submit" aria-pressed="{{ 'true' if is_saved else 'false' }}">{{ icons.icon('bookmark', size=16) }} {{ 'Saved' if is_saved else 'Save for later' }}</button>
+        <button class="btn btn-ghost" type="submit" aria-pressed="{{ 'true' if is_saved else 'false' }}">{{ icons.icon('bookmark', size=16) }} {{ 'Saved' if is_saved else 'Save' }}</button>
       </form>
+      {{ share.whatsapp(resource.title, url_for('student.resource_view', resource_id=resource.id, _external=True), cls='btn btn-ghost') }}
     </div>
   </div>
 
@@ -42,7 +43,6 @@
     {% if resource.lecturer_remarks %}<dt>Lecturer remarks</dt><dd>{{ resource.lecturer_remarks }}</dd>{% endif %}
   </dl>
   {% endif %}
-  <div class="study-progress card" data-study-progress><span class="study-progress__icon">{{ icons.icon('clock', size=17) }}</span><div><strong data-study-status>Focused study timer ready</strong><span data-study-detail>Keep this resource active for 10 minutes to qualify today’s streak.</span></div><div class="study-progress__bar"><span data-study-bar></span></div></div>
 
   <div class="resource-layout">
     <div>
@@ -50,9 +50,10 @@
         {% if preview_kind == 'pdf' %}
           <iframe src="{{ url_for('student.resource_file', resource_id=resource.id) }}" title="{{ resource.title }} preview" loading="lazy"></iframe>
         {% elif preview_kind == 'video' %}
-          <video class="resource-video" controls preload="metadata" aria-label="{{ resource.title }} video preview">
+          <p class="text-small text-muted">Video{% if resource.file_size_bytes %}, {{ resource.file_size_bytes|filesize }}{% endif %}. Nothing loads until you press play.</p>
+          <video class="resource-video" controls preload="none" aria-label="{{ resource.title }}">
             <source src="{{ url_for('student.resource_file', resource_id=resource.id) }}">
-            Your browser does not support in-browser video playback. Please download the file.
+            This browser can't play the video. Download it instead.
           </video>
         {% elif preview_kind == 'text' %}
           <div class="file-preview__text">{{ preview_html|safe }}</div>
@@ -65,8 +66,7 @@
         {% else %}
           <div class="file-preview-unavailable">
             {{ icons.icon('file-text', size=30) }}
-            <p>Preview isn't available in-browser for this file type ({{ (resource.file_extension or '?')|upper }}).
-              Download the file to view it.</p>
+            <p>{{ (resource.file_extension or 'This')|upper }} files can't be previewed here. Download it to read{% if resource.file_size_bytes %} ({{ resource.file_size_bytes|filesize }}){% endif %}.</p>
           </div>
         {% endif %}
       </div>
@@ -74,7 +74,7 @@
 
     <div>
       <div class="card card-pad">
-        <h2>Resource details</h2>
+        <h2>Details</h2>
         <table class="meta-table">
           <tr><td>Module</td><td><a href="{{ url_for('student.module_resources', module_id=module.id) }}">{{ module.name }}</a></td></tr>
           <tr><td>Module code</td><td>{{ module.code or 'Pending curriculum code' }}</td></tr>
@@ -88,7 +88,7 @@
           <tr><td>Upload date</td><td>{{ resource.created_at.strftime('%d %b %Y') }}</td></tr>
           {% if resource.file_size_bytes %}<tr><td>File size</td><td>{{ resource.file_size_bytes|filesize }}</td></tr>{% endif %}
           {% if resource.original_filename %}<tr><td>File name</td><td class="break-all">{{ resource.original_filename }}</td></tr>{% endif %}
-          <tr><td>Verification</td><td>{{ 'Verified by ' ~ institution.short_name if resource.is_verified else 'Pending review' }}</td></tr>
+          <tr><td>Status</td><td>{{ 'Approved for this module' if resource.is_verified else 'Pending review' }}</td></tr>
         </table>
       </div>
     </div>

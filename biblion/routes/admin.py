@@ -10,18 +10,20 @@ from __future__ import annotations
 import io
 from collections import defaultdict
 
-from flask import Blueprint, abort, current_app, flash, jsonify, redirect, render_template, request, send_file, url_for
+from flask import Blueprint, Response, abort, current_app, flash, jsonify, redirect, render_template, request, send_file, url_for
 from flask_login import current_user, login_required
 from sqlalchemy import exists, func
 
+from biblion.audit import record_audit
 from biblion.curriculum import prospectus as svc
+from biblion.learning.insights import coverage_csv, coverage_rows, coverage_summary
 from biblion.curriculum import student_context as academic_context
 from biblion.extensions import db
 from biblion.files.storage import StorageError, read_file_bytes
 from biblion.integrations import soma
 from biblion.models import (
     AcademicYear, AuditLog, CurriculumVersion, Department, IntegrationSyncLog, LecturerAssignment,
-    LecturerRequest, Module, NtaLevel, Programme, Resource, Semester, User,
+    LecturerRequest, Module, NtaLevel, Programme, Resource, Semester, User, utcnow,
 )
 from biblion.routes.department import _render_student_context
 from biblion.routes.governance_common import (
@@ -168,7 +170,20 @@ def dashboard():
                                                   CurriculumVersion.id.desc()).limit(6).all(),
         soma_health=soma_health,
         soma_adapter=adapter.name,
+        coverage={row["id"]: row for row in coverage_summary(by="department")},
     )
+
+
+@admin_bp.route("/coverage.csv")
+def coverage_export():
+    """Every live module in every department, as CSV."""
+    body = coverage_csv(coverage_rows(), level_name=current_app.config["INSTITUTION"]["level_name"],
+                        include_department=True)
+    record_audit("coverage_exported", "institution", target_label="All departments")
+    db.session.commit()
+    filename = f"all-departments-module-coverage-{utcnow().date().isoformat()}.csv"
+    return Response(body, mimetype="text/csv", headers={
+        "Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"})
 
 
 # ---------------------------------------------------------------------------

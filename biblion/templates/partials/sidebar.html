@@ -34,7 +34,7 @@
       <span class="avatar">{% if current_user.profile_photo_filename %}<img src="{{ url_for('profile.photo') }}" alt="">{% else %}{{ current_user.full_name[:1]|upper }}{% endif %}</span>
       <span class="sidebar__text"><strong>{{ current_user.full_name }}</strong><small>{{ user_role }}</small></span>
     </a>
-    <a class="sidebar__link" href="{{ url_for('auth.logout') }}" data-nav-label="Log out">
+    <a class="sidebar__link" href="{{ url_for('auth.logout') }}" data-nav-label="Log out" data-logout>
       {{ icons.icon('log-out', size=18) }}<span class="sidebar__text">Log out</span>
     </a>
     <button class="sidebar__link sidebar__collapse" type="button" data-sidebar-collapse aria-controls="app-sidebar" aria-expanded="true">

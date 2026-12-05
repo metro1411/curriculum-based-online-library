@@ -29,8 +29,8 @@ from dataclasses import dataclass, field
 _LABEL_TEMPLATES = {
     "lecturer_content": "Lecturer-approved {short} learning content",
     "dit_curriculum": "{short} curriculum information",
-    "general_academic": "General academic knowledge — related to your modules but not found in {short} materials",
-    "outside_curriculum": "General information — not identified as part of your current {short} curriculum.",
+    "general_academic": "General knowledge: related to your modules but not in {short} materials",
+    "outside_curriculum": "General information: not part of your current {short} curriculum.",
 }
 
 _GUIDANCE_TEMPLATES = {
@@ -45,7 +45,7 @@ _GUIDANCE_TEMPLATES = {
     ),
     "general_academic": (
         "This relates to the user's modules but is not covered by {short} material. Answer with general "
-        "academic knowledge and say plainly that it was not found in {short} lecturer materials."
+        "academic knowledge, following the CITING rule for material that does not cover the question."
     ),
     "outside_curriculum": (
         "This was NOT identified as part of the user's current {short} curriculum. Answer helpfully as "

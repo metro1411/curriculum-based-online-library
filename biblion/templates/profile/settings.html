@@ -2,25 +2,38 @@
 {% import "partials/icons.html" as icons %}
 {% block title %}Profile & settings | {{ app_name }}{% endblock %}
 {% block content %}
-<div class="container-narrow fade-in profile-page"><div class="page-header"><span class="page-header__eyebrow">Your account</span><h1>Profile, goals and preferences</h1><p>Your details, password, goals and display preferences.</p></div>
+<div class="container-narrow profile-page"><div class="page-header"><h1>Profile</h1></div>
   <section class="card card-pad profile-summary"><div class="profile-avatar profile-avatar--large">{% if current_user.profile_photo_filename %}<img src="{{ url_for('profile.photo') }}" alt="Your profile photo">{% else %}{{ current_user.full_name[:1]|upper }}{% endif %}</div><div><h2>{{ current_user.full_name }}</h2><p>{{ current_user.registration_number or current_user.email }} · {{ user_role }}</p></div></section>
-  <form method="POST" enctype="multipart/form-data" class="card card-pad profile-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="profile"><h2>Personal details</h2><div class="form-grid form-grid--two"><div class="form-group"><label class="form-label" for="full_name">Full name</label><input class="form-input" id="full_name" name="full_name" value="{{ current_user.full_name }}" required></div><div class="form-group"><label class="form-label" for="email_display">Email</label><input class="form-input" id="email_display" value="{{ current_user.email }}" disabled></div></div><div class="form-group"><label class="form-label" for="profile_photo">Display photo</label><input class="form-input" id="profile_photo" name="profile_photo" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"><small class="form-help">JPG, PNG or WebP, maximum 2 MB. Your photo is private to your signed-in account.</small></div>
+  <form method="POST" enctype="multipart/form-data" class="card card-pad profile-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="profile"><h2>Personal details</h2><div class="form-grid form-grid--two"><div class="form-group"><label class="form-label" for="full_name">Full name</label><input class="form-input" id="full_name" name="full_name" value="{{ current_user.full_name }}" required></div><div class="form-group"><label class="form-label" for="email_display">Email</label><input class="form-input" id="email_display" value="{{ current_user.email }}" disabled></div></div><div class="form-group"><label class="form-label" for="profile_photo">Display photo</label><input class="form-input" id="profile_photo" name="profile_photo" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"><small class="form-help">JPG, PNG or WebP, up to 2 MB.</small></div>
     {% if preference %}
     <hr class="form-divider">
-    <h2>Learning preferences</h2>
+    <h2>Study and notifications</h2>
     <div class="form-grid form-grid--two">
-      <div class="form-group"><label class="form-label" for="learning_goal">Learning goal</label><input class="form-input" id="learning_goal" name="learning_goal" maxlength="220" value="{{ preference.learning_goal or '' }}" placeholder="e.g. Build confidence in Control Engineering"></div>
+      <div class="form-group"><label class="form-label" for="learning_goal">Learning goal</label><input class="form-input" id="learning_goal" name="learning_goal" maxlength="220" value="{{ preference.learning_goal or '' }}" placeholder="e.g. Pass the supplementary exam"></div>
       <div class="form-group"><label class="form-label" for="weekly_goal_minutes">Weekly study goal (minutes)</label><input class="form-input" id="weekly_goal_minutes" name="weekly_goal_minutes" type="number" min="15" max="1200" value="{{ preference.weekly_goal_minutes }}"></div>
     </div>
     <div class="preference-stack">
-      <label class="form-check form-check--card"><input type="checkbox" name="data_saver" {{ 'checked' if preference.data_saver }}> <span><strong>Data Saver mode</strong><small>Reduce motion, avoid unnecessary previews, and keep the mobile experience light.</small></span></label>
-      <label class="form-check form-check--card"><input type="checkbox" name="optional_emails" {{ 'checked' if preference.optional_emails }}> <span><strong>Optional learning emails</strong><small>Receive goal and streak reminders. Account-security and direct question replies remain separate.</small></span></label>
-      <label class="form-check form-check--card"><input type="checkbox" name="goal_reminders" {{ 'checked' if preference.goal_reminders }}> <span><strong>Goal reminders</strong><small>Send supportive reminders based on your chosen schedule.</small></span></label>
+      <label class="form-check form-check--card"><input type="checkbox" name="data_saver" {{ 'checked' if preference.data_saver }}> <span><strong>Data saver</strong><small>No video previews and no motion.</small></span></label>
+      <label class="form-check form-check--card"><input type="checkbox" name="optional_emails" {{ 'checked' if preference.optional_emails }}> <span><strong>Email me about new files</strong><small>A short list of files lecturers added to your modules. Replies to your questions are always sent.</small></span></label>
     </div>
-    <div class="form-group mt-4"><label class="form-label" for="reminder_frequency">Reminder frequency</label><select class="form-select" id="reminder_frequency" name="reminder_frequency"><option value="daily" {{ 'selected' if preference.reminder_frequency not in ['weekly', 'off'] }}>Daily reminder</option><option value="weekly" {{ 'selected' if preference.reminder_frequency == 'weekly' }}>Weekly reminder</option><option value="off" {{ 'selected' if preference.reminder_frequency == 'off' }}>No optional reminders</option></select><small class="form-help">Replies to questions and essential account notices are sent when they happen; this setting controls optional goal emails.</small></div>
+    <div class="form-group mt-4"><label class="form-label" for="reminder_frequency">New-file summary</label><select class="form-select" id="reminder_frequency" name="reminder_frequency"><option value="daily" {{ 'selected' if preference.reminder_frequency not in ['weekly', 'off'] }}>Daily, only when there is something new</option><option value="weekly" {{ 'selected' if preference.reminder_frequency == 'weekly' }}>Weekly, only when there is something new</option><option value="off" {{ 'selected' if preference.reminder_frequency == 'off' }}>Off</option></select></div>
     {% endif %}
     <button class="btn btn-primary mt-4">Save profile</button></form>
   <form method="POST" class="card card-pad password-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="password"><h2>Change password</h2><div class="form-grid form-grid--three"><div class="form-group"><label class="form-label" for="current_password">Current password</label><input class="form-input" id="current_password" name="current_password" type="password" required></div><div class="form-group"><label class="form-label" for="new_password">New password</label><input class="form-input" id="new_password" name="new_password" type="password" minlength="12" required></div><div class="form-group"><label class="form-label" for="confirm_password">Confirm new password</label><input class="form-input" id="confirm_password" name="confirm_password" type="password" minlength="12" required></div></div><button class="btn btn-secondary">Update password</button></form>
-  <div class="profile-logout"><a class="btn btn-ghost" href="{{ url_for('auth.logout') }}">{{ icons.icon('log-out', size=16) }} Log out</a></div>
+  <section class="card card-pad" id="your-data" aria-labelledby="your-data-title">
+    <h2 id="your-data-title">Your data</h2>
+    <p class="text-small">A JSON file with your account, activity, chats, questions and notifications. <a href="{{ url_for('main.privacy') }}">What we store</a>.</p>
+    <a class="btn btn-secondary" href="{{ url_for('profile.export_data') }}" download>{{ icons.icon('download', size=16) }} Download my data</a>
+  </section>
+  <section class="card card-pad danger-zone" aria-labelledby="delete-title">
+    <h2 id="delete-title">Delete account</h2>
+    <p class="text-small">Your account, activity, saved files, chats and notifications are deleted. Files you published, questions a lecturer answered and audit entries stay, without your name. This can't be undone.</p>
+    <form method="POST" action="{{ url_for('profile.delete') }}" data-confirm="Your account and personal data will be deleted now. This can't be undone." data-confirm-title="Delete your account?">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="form-group"><label class="form-label" for="delete_password">Your password</label><input class="form-input" id="delete_password" name="password" type="password" autocomplete="current-password" required></div>
+      <button class="btn btn-danger">Delete my account</button>
+    </form>
+  </section>
+  <div class="profile-logout"><a class="btn btn-ghost" href="{{ url_for('auth.logout') }}" data-logout>{{ icons.icon('log-out', size=16) }} Log out</a></div>
 </div>
 {% endblock %}

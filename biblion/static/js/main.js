@@ -148,10 +148,30 @@
     update();
   }
 
+  // Offline copies belong to one account: tell the worker who is signed in
+  // ("" when nobody is), which saved file to keep, and clear on log out.
   function initServiceWorker() {
     if (!("serviceWorker" in navigator)) return;
+    var meta = document.querySelector('meta[name="offline-owner"]');
+    var owner = meta ? meta.content : "";
+    function post(message) {
+      navigator.serviceWorker.ready.then(function (registration) {
+        if (registration.active) registration.active.postMessage(message);
+      });
+    }
+    document.addEventListener("click", function (event) {
+      if (event.target.closest("[data-logout]")) post({ type: "clear" });
+    });
     window.addEventListener("load", function () {
-      navigator.serviceWorker.register("/sw.js").catch(function () { /* optional enhancement */ });
+      navigator.serviceWorker.register("/sw.js").then(function () {
+        post({ type: "owner", owner: owner });
+        var file = document.querySelector("[data-offline-file]");
+        if (owner && file) {
+          post({ type: "keep-file", path: file.dataset.offlineFile });
+          var status = document.querySelector("[data-offline-status]");
+          if (status) status.hidden = false;
+        }
+      }).catch(function () { /* optional enhancement */ });
     });
   }
 
@@ -502,27 +522,6 @@
     if (select.selectedOptions[0] && select.selectedOptions[0].disabled) select.value = "";
   }
 
-  function initCurriculumForm() {
-    var form = document.querySelector("[data-curriculum-form]");
-    if (!form) return;
-    var programme = form.querySelector("[data-programme]");
-    var level = form.querySelector("[data-level]");
-    var semester = form.querySelector("[data-semester]");
-    function programmeChanged() {
-      filterSelectOptions(level, "programmeId", programme.value);
-      level.value = "";
-      filterSelectOptions(semester, "levelId", "");
-      semester.value = "";
-    }
-    function levelChanged() {
-      filterSelectOptions(semester, "levelId", level.value);
-      semester.value = "";
-    }
-    programme.addEventListener("change", programmeChanged);
-    level.addEventListener("change", levelChanged);
-    programmeChanged();
-  }
-
   function initQuestionForm() {
     var form = document.querySelector("[data-question-form]");
     if (!form) return;
@@ -543,55 +542,25 @@
     changed();
   }
 
-  function initFlashcards() {
-    document.addEventListener("click", function (event) {
-      var button = event.target.closest("[data-flashcard-toggle]");
-      if (!button) return;
-      var card = button.closest("[data-flashcard]");
-      var flipped = card.classList.toggle("is-flipped");
-      button.setAttribute("aria-expanded", flipped ? "true" : "false");
-    });
-  }
-
+  // Counts active reading time on a file for the student's own totals.
+  // Nothing is shown; idle and background time are not counted.
   function initStudyTracker() {
     var root = document.querySelector("[data-study-root]");
     if (!root) return;
-    var status = root.querySelector("[data-study-status]");
-    var detail = root.querySelector("[data-study-detail]");
-    var bar = root.querySelector("[data-study-bar]");
     var token = null;
-    var qualified = false;
+    var done = false;
     var lastActivity = Date.now();
     ["pointerdown", "keydown", "scroll", "touchstart"].forEach(function (name) {
       document.addEventListener(name, function () { lastActivity = Date.now(); }, { passive: true });
     });
-    function update(seconds, isQualified) {
-      var percent = Math.min(100, Math.round((seconds / 600) * 100));
-      if (bar) bar.style.width = percent + "%";
-      if (isQualified) {
-        qualified = true;
-        if (status) status.textContent = "Focused study complete";
-        if (detail) detail.textContent = "This 10-minute session qualifies today’s learning streak.";
-        root.querySelector("[data-study-progress]").classList.add("is-qualified");
-      } else {
-        if (status) status.textContent = "Focused study in progress · " + Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
-        if (detail) detail.textContent = "Stay on this resource and interact naturally. Idle or background time is not counted.";
-      }
-    }
     requestJSON(root.dataset.studyStartUrl, { timeout: 20000 }).then(function (result) {
-      if (!result.ok) return;
-      token = result.data.token;
-      update(result.data.active_seconds || 0, result.data.qualified);
-    }).catch(function () {
-      if (status) status.textContent = "Study timer unavailable";
-      if (detail) detail.textContent = "You can continue reading; activity tracking will retry on your next resource.";
-    });
+      if (result.ok) { token = result.data.token; done = !!result.data.qualified; }
+    }).catch(function () {});
     window.setInterval(function () {
-      if (!token || qualified || navigator.onLine === false || document.hidden || !document.hasFocus() || Date.now() - lastActivity > 90000) return;
+      if (!token || done || navigator.onLine === false || document.hidden || !document.hasFocus() || Date.now() - lastActivity > 90000) return;
       var endpoint = root.dataset.studyHeartbeatTemplate.replace("STUDY_TOKEN", encodeURIComponent(token));
-      // A missed heartbeat only means that interval isn't counted; retry on the next tick.
       requestJSON(endpoint, { timeout: 20000 })
-        .then(function (result) { if (result.ok) update(result.data.active_seconds || 0, result.data.qualified); })
+        .then(function (result) { if (result.ok) done = !!result.data.qualified; })
         .catch(function () {});
     }, 30000);
   }
@@ -601,12 +570,6 @@
       control.addEventListener("change", function () {
         if (control.form) control.form.requestSubmit();
       });
-    });
-    document.addEventListener("click", function (event) {
-      var button = event.target.closest("[data-submit-form]");
-      if (!button) return;
-      var form = document.getElementById(button.dataset.submitForm);
-      if (form) form.requestSubmit();
     });
   }
 
@@ -624,9 +587,7 @@
     initConfirmModals();
     initFileDrops();
     initRegistrationForm();
-    initCurriculumForm();
     initQuestionForm();
-    initFlashcards();
     initStudyTracker();
     initDeclarativeActions();
   });

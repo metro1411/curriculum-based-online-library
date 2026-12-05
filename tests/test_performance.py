@@ -19,7 +19,7 @@ def test_text_responses_are_gzipped(client):
     response = client.get("/", headers={"Accept-Encoding": "gzip, deflate, br"})
     assert response.headers.get("Content-Encoding") == "gzip"
     assert "Accept-Encoding" in response.headers.get("Vary", "")
-    assert b"One library." in gzip.decompress(response.data)
+    assert b"notes, past papers and lecturer files in one place" in gzip.decompress(response.data)
 
 
 def test_static_css_and_js_are_gzipped(client):
@@ -34,7 +34,7 @@ def test_static_css_and_js_are_gzipped(client):
 def test_uncompressed_when_client_does_not_ask(client):
     response = client.get("/")
     assert "Content-Encoding" not in response.headers
-    assert b"One library." in response.data
+    assert b"notes, past papers and lecturer files in one place" in response.data
 
 
 def test_signed_in_pages_are_private(student):
@@ -66,3 +66,20 @@ def test_manifest_is_linked(client):
     html = client.get("/").get_data(as_text=True)
     assert 'rel="manifest"' in html
     assert client.get("/static/manifest.json").status_code == 200
+
+
+def test_javascript_stays_within_the_150_kb_budget():
+    from pathlib import Path
+    js = Path(__file__).resolve().parents[1] / "biblion" / "static" / "js"
+    total = sum(path.stat().st_size for path in js.glob("*.js"))
+    assert total < 150 * 1024, f"{total} bytes of JavaScript"
+
+
+def test_no_decorative_backgrounds_or_card_entrance_animations():
+    from pathlib import Path
+    css = Path(__file__).resolve().parents[1] / "biblion" / "static" / "css"
+    for name in ("base.css", "public.css", "learning.css", "layout.css"):
+        text = (css / name).read_text()
+        assert "radial-gradient" not in text and "mask-image" not in text, name
+    base = (css / "base.css").read_text()
+    assert ".fade-in {" not in base and "prefers-reduced-motion: no-preference" in base

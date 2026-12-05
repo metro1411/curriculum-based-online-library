@@ -1,7 +1,7 @@
 {
   "name": "Biblion",
   "short_name": "Biblion",
-  "description": "The curriculum-based online library: prospectus-aligned resources, lecturer workspaces and Biblion AI.",
+  "description": "Course materials and a study assistant for your programme.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

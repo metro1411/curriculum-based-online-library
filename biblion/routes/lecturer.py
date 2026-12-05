@@ -34,7 +34,7 @@ from biblion.models import (
     TOPIC_CATEGORIES, TOPIC_CATEGORY_KEYS, User, utcnow,
 )
 from biblion.messaging import announcements
-from biblion.learning.insights import lecturer_insights
+from biblion.learning.insights import file_stats, lecturer_file_stats, lecturer_insights
 from biblion.audit import record_audit
 from biblion.integrations import webhooks
 from biblion.messaging.notifications import notify
@@ -659,6 +659,7 @@ def module_content(module_id):
         announcements=Announcement.query.filter_by(module_id=module.id).order_by(
             Announcement.is_pinned.desc(), Announcement.created_at.desc()).limit(20).all(),
         resources=Resource.query.filter_by(module_id=module.id).order_by(Resource.created_at.desc()).all(),
+        file_stats=lecturer_file_stats(current_user.id, [module.id]),
         resource_types=RESOURCE_TYPES,
         students=students, basis=basis,
         questions=questions, statuses=QUESTION_STATUSES,
@@ -889,6 +890,7 @@ def manage_resources():
     return render_template(
         "lecturer/manage_resources.html",
         resources=resources, modules=modules, resource_types=RESOURCE_TYPES,
+        file_stats=file_stats([r.id for r in resources if r.uploaded_by_id == current_user.id]),
         search=search, selected_module_id=module_id, selected_type=resource_type,
         selected_status=status,
     )

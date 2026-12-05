@@ -3,11 +3,10 @@
 {% import "lecturer/_macros.html" as lw with context %}
 {% block title %}Upload | {{ app_name }}{% endblock %}
 {% block content %}
-<div class="container-narrow fade-in lw">
+<div class="container-narrow lw">
   <div class="page-header">
-    <span class="page-header__eyebrow">{{ institution.short_name }} · Lecturer</span>
-    <h1>Upload a resource</h1>
-    <p>Into one of the modules you are approved to teach.</p>
+    <h1>Upload a file</h1>
+    <p>Choose the file; the title fills in from its name. Publish makes it visible to the module's students.</p>
   </div>
   {% if modules %}
   <section class="card card-pad">

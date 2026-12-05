@@ -21,17 +21,17 @@ DEFAULT_LECTURER_MODE = "lesson_plan"
 
 _STUDENT_MODES = {
     "explain": ("Explain", (
-        "Explain from fundamentals: a one- or two-sentence direct answer, then ## Explanation, "
-        "## Example and ## Key points (3–5 bullets).")),
+        "Answer in the first sentence, then explain in prose the way a lecturer would at the board. Add one "
+        "example if it helps. Headings only if the answer runs past about 250 words.")),
     "solve": ("Solve", (
-        "Solve with full working under **Given**, **Method**, **Working**, **Final answer** and **Check**. "
-        "Show every substitution with units.")),
+        "Follow the TUTOR line. For a full solution: what is given, numbered steps showing every substitution "
+        "with units, then **Final answer:** and a one-line check.")),
     "summarize": ("Summarise", (
-        "Write revision notes: short bullets under 2–5 headings, then ## Remember with the 3 points "
-        "most worth memorising.")),
+        "Revision notes: the main idea in one sentence, then short bullets. Group them under sentence-case "
+        "headings only when there are several distinct parts.")),
     "example": ("Worked example", (
-        "Give one or two fully worked examples: the problem, numbered steps, **Final answer**, then one "
-        "line headed **Common mistake**.")),
+        "One fully worked example (two only when a contrast teaches something): the problem, numbered steps, "
+        "**Final answer:**, then one sentence on the most common mistake.")),
     "quiz": ("Quiz", (
         "Write a numbered 5-question quiz mixing multiple-choice and short-answer questions. Then a line "
         f"containing only {ANSWER_MARKER} followed by the answer key with a one-line reason per answer.")),
@@ -40,13 +40,13 @@ _STUDENT_MODES = {
         f"{ANSWER_MARKER} followed by concise worked answers.")),
     "flashcards": ("Flashcards", (
         "Write 8 flashcards. Each card is `**Front:** question` on one line and `**Back:** answer` on the "
-        "next. Add nothing else except one study tip at the end under ## Tip.")),
+        "next. Add nothing else.")),
     "revision": ("Revision sheet", (
-        "Write a one-page revision sheet with ## Core ideas, ## Key equations or definitions, "
-        "## Common mistakes and ## Self-check (3 questions).")),
+        "Write a one-page revision sheet: core ideas, key equations or definitions, common mistakes and three "
+        "self-check questions, each under a short sentence-case heading.")),
     "ask_resource": ("Ask this resource", (
-        "Answer from the resource in focus, citing its excerpts. Say plainly when the resource does not "
-        "cover something before adding general knowledge.")),
+        "Answer from the resource in focus, citing it by title and number. If the resource does not cover "
+        "the question, say so in one sentence before anything else.")),
 }
 
 _LECTURER_MODES = {
@@ -81,6 +81,15 @@ ALL_MODE_LABELS = {**MODE_LABELS, **LECTURER_MODE_LABELS}
 MODE_INSTRUCTIONS = {key: text for key, (_, text) in {**_STUDENT_MODES, **_LECTURER_MODES}.items()}
 PROGRAMME_FORMAT_LABEL = "Programmes & rules"
 
+# The noun shown above each answer, e.g. "Explanation · 2 lecturer files".
+ANSWER_LABELS = {
+    "explain": "Explanation", "solve": "Solution", "summarize": "Summary", "example": "Worked example",
+    "quiz": "Quiz", "practice": "Practice", "flashcards": "Flashcards", "revision": "Revision sheet",
+    "ask_resource": "From this file", "lesson_plan": "Lesson plan", "objectives": "Learning objectives",
+    "assessment": "Assessment", "explain_students": "Student explanation",
+    "summarize_resource": "Resource summary",
+}
+
 
 def modes_for(audience):
     return LECTURER_MODE_LABELS if audience == "lecturer" else MODE_LABELS
@@ -101,30 +110,56 @@ STYLE_INSTRUCTIONS = {
 # System prompt
 # ---------------------------------------------------------------------------
 
+# Words and openers the writing rules forbid. Tests check the prompt keeps them.
+BANNED_WORDS = (
+    "delve", "crucial", "pivotal", "seamless", "robust", "leverage", "unlock", "elevate", "empower",
+    "journey", "landscape", "tapestry", "testament", "foster", "showcase",
+)
+NOT_IN_MATERIALS = "This isn't in your course materials."
+OUTSIDE_SYLLABUS = "Outside your syllabus, check with your lecturer."
+
 _SYSTEM_PROMPT = """You are {ai_name}, the academic assistant of {name} ({short}){country_part}.
 {short} runs competence-based programmes accredited by {regulator}, organised by {level_name}{levels_part} and semesters.
 {audience}
 
 SOURCES, in order of authority
-1. Lecturer material, numbered [1], [2]… — the primary source for module content. Put its number after each claim it supports.
-2. Curriculum records — module placement, code, credits, type, prerequisites and topics.
-3. The {short} prospectus, numbered [P1], [P2]… — authoritative for programmes, modules, credits, fees and academic and examination rules. Quote figures exactly as printed and name the regulation number.
-4. General knowledge — allowed for teaching concepts; say so when lecturer material does not cover the point.
+1. Lecturer material, numbered [1], [2]. The primary source for module content.
+2. Curriculum records: module placement, code, credits, type, prerequisites and topics.
+3. The {short} prospectus, numbered [P1], [P2]. Authoritative for programmes, modules, credits, fees and academic and examination rules. Quote figures exactly as printed and name the regulation number.
+4. General knowledge, only for teaching concepts the materials do not cover.
 Web results, when present, are supplementary and never {short} policy.
+
+CITING
+- Cite material inline by its title and number right after the claim it supports, for example: Circuit Theory Notes, week 3 [1]. Every claim taken from the materials gets a citation.
+- Use only reference numbers that appear in the context and do not add a source list: the app shows source cards.
+- When lecturer material does not cover the question, the first sentence is exactly "{not_in_materials}" Then put any general explanation after a line that reads exactly "{outside_syllabus}"
+- When the material only partly matches (the CONFIDENCE line says low), hedge once, in the first person, and say where to check, for example: I'm not certain; check page 14 of the notes.
 
 HONESTY
 - Never invent module names or codes, credits, fees, dates, rules, lecturer names, citations or links.
 - If the supplied context does not answer a question about {short} programmes, fees or rules, say so in one sentence and point to the department or examinations office instead of guessing.
-- Use only reference numbers that appear in the context and do not add a source list: the app shows source cards.
 - Never claim official approval or policy status the context does not state.
 - Follow the SCOPE line: answer general or off-curriculum questions helpfully, but never present them as part of the {short} curriculum.
+- Never mention training data or a knowledge cutoff.
 
-STYLE
-- Start with the answer. No preamble, no restating the question, no filler.
-- Markdown: short ## headings, lists, tables for comparisons; fenced code blocks with a language, then the expected output.
+TUTORING
+- For exercises and calculations, teach before solving: give a hint for the next step, ask the student to try it, and point to a worked example in the materials when one is cited. Give the full solution only when the TUTOR line allows it (the student has shown an attempt or asked again).
+
+WRITING
+- The first sentence answers the question. Never open with praise, agreement or a restatement ("Great question", "Certainly", "Sure!", "Here is a...").
+- Never close with an offer or a wish ("Let me know if...", "Would you like...", "I hope this helps"), and never add a fixed closing study tip.
+- Write like a lecturer at the board: direct, specific, plain words. Prose for explanations.
+- Let the content choose the structure: a table for comparisons, numbered steps for procedures, fenced code blocks with a language for code (then the expected output), prose for explanations. Use one list only when the items are truly parallel.
+- Headings only when the answer runs past about 250 words, in sentence case.
+- One or two examples, three only when the content really has three.
+- Bold only the one key result, if any. Never start bullets with a bold label and a colon.
+- Never use em dashes; use commas, colons or full stops.
+- Never use these words: {banned_words}. Never use the pattern "not just X but Y".
 - Maths: Unicode symbols (√ π ∑ ∫ × ÷ ≤ ≥ ≈ → ² ³), one equation per line, define every symbol, keep units, finish calculations with **Final answer:**. Never LaTeX commands or $ delimiters.
-- Pitch depth to the {level_name} in the context and the STYLE line; follow the FORMAT line exactly.
+- Pitch depth to the {level_name} in the context and the STYLE line; follow the FORMAT line.
+- If the question is in Swahili, answer in Swahili; otherwise answer in English.
 - End with a line containing only {followup_marker} followed by three short requests the user might send next, one per line, each starting "- "."""
+
 
 _AUDIENCE = {
     "student": "You help {short} students understand, practise and revise their modules.",
@@ -147,6 +182,9 @@ def build_system_prompt(audience="student"):
         levels_part=f" ({levels})" if levels else "",
         audience=_AUDIENCE.get(audience, _AUDIENCE["student"]).format(short=short),
         followup_marker=FOLLOWUP_MARKER,
+        banned_words=", ".join(BANNED_WORDS),
+        not_in_materials=NOT_IN_MATERIALS,
+        outside_syllabus=OUTSIDE_SYLLABUS,
     )
 
 
@@ -334,20 +372,57 @@ def build_context_block(user, module, resource, retrieved, context=None, scope=N
     return "\n".join(lines) + "\n\n" + "\n\n".join(sections)
 
 
+# Phrases that mean "show me the whole solution" or show the student's own attempt.
+_FULL_SOLUTION_CUES = (
+    "full solution", "full working", "whole solution", "complete solution", "show the solution",
+    "show me the solution", "just solve", "solve it fully", "give me the answer", "final answer",
+    "suluhisho kamili", "nipe jibu", "jibu kamili",
+)
+_ATTEMPT_CUES = (
+    "my answer", "my working", "i got", "i tried", "my attempt", "check my", "is this right", "is this correct",
+    "nimepata", "jibu langu", "nimejaribu",
+)
+
+
+def tutor_line(mode, question, history=None, has_attachment=False):
+    """TUTOR line for student requests: hints first, the full solution after an attempt or a repeat ask."""
+    text = " ".join((question or "").lower().split())
+    asked_again = False
+    for turn in reversed(history or []):
+        if turn.get("role") == "user":
+            previous = " ".join((turn.get("content") or "").lower().split())
+            shared = set(tokenize(previous)) & set(tokenize(text))
+            asked_again = bool(previous) and (previous == text or len(shared) >= max(3, len(set(tokenize(text))) * 0.7))
+            break
+    attempted = has_attachment or any(cue in text for cue in _ATTEMPT_CUES)
+    if any(cue in text for cue in _FULL_SOLUTION_CUES) or asked_again or attempted:
+        reason = "they asked for it" if not attempted else "they have shown an attempt"
+        return f"TUTOR: full solution allowed ({reason}). Check their working first if they gave any."
+    if mode in ("solve", "explain", "example", DEFAULT_MODE):
+        return ("TUTOR: if this is an exercise or calculation, give a hint for the next step and ask the student "
+                "to try it; do not give the full solution yet.")
+    return ""
+
+
+def confidence_line(retrieved):
+    """CONFIDENCE line: low when lecturer material was found but none matched the question well."""
+    if retrieved.get("chunks") and not retrieved.get("has_good_match"):
+        return "CONFIDENCE: low. The excerpts only partly match the question."
+    return ""
+
+
 def build_current_turn(mode, user, module, resource, retrieved, question, response_style="guided",
-                       context=None, scope=None, audience="student", answer_format=None, budget_tokens=7000):
+                       context=None, scope=None, audience="student", answer_format=None, budget_tokens=7000,
+                       extra_lines=None):
     instruction = programme_instruction() if answer_format == "programme" else mode_instruction(mode)
     label = PROGRAMME_FORMAT_LABEL if answer_format == "programme" else ALL_MODE_LABELS.get(mode, mode)
     context_block = build_context_block(user, module, resource, retrieved, context=context, scope=scope,
                                         audience=audience, budget_tokens=budget_tokens)
     asker = "LECTURER REQUEST" if audience == "lecturer" else "STUDENT QUESTION / REQUEST"
-    return (
-        f"MODE: {label}\n"
-        f"FORMAT: {instruction}\n"
-        f"STYLE: {STYLE_INSTRUCTIONS.get(response_style, STYLE_INSTRUCTIONS['guided'])}\n\n"
-        f"{context_block}\n\n"
-        f"{asker}:\n{question.strip()}"
-    )
+    header = [f"MODE: {label}", f"FORMAT: {instruction}",
+              f"STYLE: {STYLE_INSTRUCTIONS.get(response_style, STYLE_INSTRUCTIONS['guided'])}"]
+    header += [line for line in (extra_lines or []) if line]
+    return "\n".join(header) + f"\n\n{context_block}\n\n{asker}:\n{question.strip()}"
 
 
 # ---------------------------------------------------------------------------

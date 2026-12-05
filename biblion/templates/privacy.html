@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Privacy | {{ app_name }}{% endblock %}
+{% block content %}
+<div class="container-narrow prose-page">
+  <div class="page-header">
+    <h1>Privacy</h1>
+    <p>How {{ app_name }} handles your data at {{ institution.name }}, under {{ institution.country }}'s Personal Data Protection Act, 2022.</p>
+  </div>
+
+  <h2>What we store</h2>
+  <ul>
+    <li>Your account: name, email, registration or staff number, role, department, and (students) programme, level and semester. A profile photo if you add one.</li>
+    <li>What you do with course files: which files you open, save and download, and active reading time on a file. You see this as your own study totals. Lecturers and Heads of Department see this activity only as module-level counts.</li>
+    <li>Your lecturers can see that you are enrolled in their module (name and registration number); your Head of Department can see the students in the department.</li>
+    <li>Questions you send a lecturer. The lecturer sees a reference number, not your name.</li>
+    <li>Your study assistant chats, so you can come back to them. Only you can read them.</li>
+    <li>Lecturers: the files you upload and the changes you make. Staff actions go in an audit log.</li>
+  </ul>
+
+  <h2>How long</h2>
+  <p>As long as your account exists. When you delete your account, your personal records are deleted. Where a record has to stay for the institution (a lecturer's published file, an audit entry, a question a lecturer answered), it stays without your name, email or ID number.</p>
+
+  <h2>The study assistant</h2>
+  <p>Questions you ask the study assistant are sent to Google's Gemini service{% if ai_model %} ({{ ai_model }}){% endif %}, which runs outside {{ institution.country }}. Before sending, {{ app_name }} removes your name, registration number and email from the text. Files or photos you attach to a question are sent for that answer only and are not stored by {{ app_name }}. Don't put other personal details in a question.</p>
+
+  <h2>Offline copies</h2>
+  <p>If you install {{ app_name }} on your phone, pages of your own modules and files you save are kept in this browser for offline reading. They are deleted when you sign out.</p>
+
+  <h2>Get a copy or delete your account</h2>
+  <p>Signed in, open <a href="{{ url_for('profile.settings') }}#your-data">Profile</a>. "Download my data" gives you a JSON file of everything above that belongs to you. "Delete account" removes your account after you confirm your password. For anything else, contact {{ institution.name }}'s data protection officer.</p>
+</div>
+{% endblock %}

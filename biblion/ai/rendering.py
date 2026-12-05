@@ -9,15 +9,23 @@ import re
 import bleach
 import markdown as md_lib
 
-from biblion.ai.prompts import ALL_MODE_LABELS, DEFAULT_MODE, ANSWER_MARKER, FOLLOWUP_MARKER
+from biblion.ai.prompts import (
+    ALL_MODE_LABELS, ANSWER_LABELS, ANSWER_MARKER, DEFAULT_MODE, FOLLOWUP_MARKER, OUTSIDE_SYLLABUS,
+)
 
 _ALLOWED_TAGS = [
     "p", "br", "strong", "em", "ul", "ol", "li", "h1", "h2", "h3", "h4",
     "blockquote", "code", "pre", "a", "details", "summary", "table",
     "thead", "tbody", "tr", "th", "td", "hr", "span", "sup", "sub", "div",
 ]
+def _code_class(tag, name, value):
+    """Keep only the fenced-code language class so code blocks can show their language."""
+    return name == "class" and bool(re.fullmatch(r"language-[A-Za-z0-9_+\-]{1,30}", value or ""))
+
+
 _ALLOWED_ATTRS = {
     "a": ["href", "title"],
+    "code": _code_class,
     "span": ["class"],
     "div": ["class"],
     "details": ["class"],
@@ -184,9 +192,86 @@ def _replace_math(text):
     return "".join(part if part.startswith("```") else replace_outside_code(part) for part in parts)
 
 
-def render_markdown(text):
-    html = md_lib.markdown(_replace_math(text or ""), extensions=["fenced_code", "tables", "nl2br"])
-    return bleach.clean(html, tags=_ALLOWED_TAGS, attributes=_ALLOWED_ATTRS, strip=True)
+_CITE = re.compile(r"\[(P?\d{1,2})\]")
+_CITE_TOKEN = "BIBLIONCITE{}X"
+
+
+def _mark_citations(text):
+    """Swap [1] / [P1] outside code for tokens that survive Markdown and sanitising."""
+    parts = re.split(r"(```.*?```|`[^`\n]+`)", text or "", flags=re.S)
+    return "".join(part if part.startswith("`") else _CITE.sub(lambda m: _CITE_TOKEN.format(m.group(1)), part)
+                   for part in parts)
+
+
+def _cite_html(ref, citations):
+    info = (citations or {}).get(ref) or {}
+    title = html.escape(info.get("title") or ("Prospectus" if ref.startswith("P") else f"Source {ref}"), quote=True)
+    label = html.escape(ref)
+    url = info.get("url") or ""
+    if url.startswith("/") and not url.startswith("//"):
+        return (f'<a class="ai-cite" href="{html.escape(url, quote=True)}" title="{title}" '
+                f'target="_blank" rel="noopener">{label}</a>')
+    return f'<span class="ai-cite" title="{title}">{label}</span>'
+
+
+def render_markdown(text, citations=None):
+    html_text = md_lib.markdown(_replace_math(_mark_citations(text or "")),
+                                extensions=["fenced_code", "tables", "nl2br"])
+    clean = bleach.clean(html_text, tags=_ALLOWED_TAGS, attributes=_ALLOWED_ATTRS, strip=True)
+    clean = re.sub(r"BIBLIONCITE(P?\d{1,2})X", lambda m: _cite_html(m.group(1), citations), clean)
+    clean = re.sub(r"<p>(?:<(?:strong|em)>)?" + re.escape(html.escape(OUTSIDE_SYLLABUS)) + r"(?:</(?:strong|em)>)?</p>",
+                   f'<p class="ai-aside-label">{html.escape(OUTSIDE_SYLLABUS)}</p>', clean)
+    return clean.replace("<table>", '<div class="ai-table"><table>').replace("</table>", "</table></div>")
+
+
+# ---------------------------------------------------------------------------
+# Output filter: the writing rules, enforced when the model slips
+# ---------------------------------------------------------------------------
+
+_PRAISE_OPENER = re.compile(
+    r"^\s*(?:(?:what\s+an?\s+|a\s+)?(?:great|good|excellent|interesting|nice|fantastic|brilliant)\s+"
+    r"(?:question|point|idea|choice)\b[^.!?\n]*[.!?]+"
+    r"|(?:certainly|sure(?:\s+thing)?|of\s+course|absolutely|okay|ok|great|swali\s+zuri)\s*[!.,:]+"
+    r"|(?:i'?d\s+be\s+)?(?:happy|glad)\s+to\s+help[^.!?\n]*[.!?]+)\s*",
+    re.I,
+)
+_HERE_IS_LINE = re.compile(r"^\s*here(?:'s|\s+is|\s+are)\b[^\n]{0,160}:\s*\n", re.I)
+_OFFER = re.compile(
+    r"(?:let\s+me\s+know|would\s+you\s+like|do\s+you\s+want|want\s+me\s+to|shall\s+i|should\s+i|"
+    r"i\s+hope\s+(?:this|that)|hope\s+(?:this|that)\s+helps|feel\s+free|if\s+you\s+(?:have|need|want)\s+"
+    r"(?:any|more|further|help|me)|happy\s+(?:studying|learning)|good\s+luck|don'?t\s+hesitate)",
+    re.I,
+)
+
+
+def strip_filler(text):
+    """Remove a leading praise/preamble line and trailing offers. Leaves code untouched."""
+    value = (text or "").strip()
+    for _ in range(2):
+        updated = _HERE_IS_LINE.sub("", _PRAISE_OPENER.sub("", value, count=1), count=1).lstrip()
+        if updated == value:
+            break
+        value = updated
+    if value[:1].islower():
+        value = value[0].upper() + value[1:]
+    lines = value.split("\n")
+    while lines:
+        last = lines[-1].strip()
+        if not last or last in ("---", "***"):
+            lines.pop()
+            continue
+        if last.startswith("```") or last.startswith("|"):
+            break
+        bare = re.sub(r"^[>*_\-\s]+", "", last)
+        if _OFFER.match(bare):
+            lines.pop()
+            continue
+        sentences = re.split(r"(?<=[.!?])\s+", last)
+        if len(sentences) > 1 and _OFFER.match(re.sub(r"^[*_]+", "", sentences[-1])):
+            lines[-1] = lines[-1][: lines[-1].rstrip().rfind(sentences[-1])].rstrip()
+            continue
+        break
+    return "\n".join(lines).strip()
 
 
 def split_followups(raw_text):
@@ -210,10 +295,11 @@ def split_followups(raw_text):
 _KEY_TITLES = {"assessment": "Marking scheme", "quiz": "Answer key", "practice": "Answer key"}
 
 
-def _answer_document(content_html, mode, format_label=None):
-    """Wrap sanitised content in a consistent answer document."""
+def _answer_document(content_html, mode, format_label=None, source_note=None):
+    """Wrap sanitised content in a consistent answer document labelled "<kind> · <sources>"."""
     safe_mode = mode if mode in ALL_MODE_LABELS else DEFAULT_MODE
-    label = html.escape(format_label or ALL_MODE_LABELS[safe_mode])
+    kind = format_label or ANSWER_LABELS.get(safe_mode) or ALL_MODE_LABELS[safe_mode]
+    label = html.escape(f"{kind} · {source_note}" if source_note else kind)
     return (
         f'<article class="ai-answer-document ai-answer-document--{safe_mode}">'
         f'<header class="ai-answer-document__header"><span>{label}</span></header>'
@@ -249,22 +335,22 @@ def _flashcards_html(raw_text):
     return "".join(rendered)
 
 
-def render_ai_answer(raw_text, mode, format_label=None):
+def render_ai_answer(raw_text, mode, format_label=None, source_note=None, citations=None):
     """Render a model answer for display. Never returns unsanitised HTML."""
     safe_mode = mode if mode in ALL_MODE_LABELS else DEFAULT_MODE
     text, _ = split_followups(raw_text)
     if safe_mode in _KEY_TITLES and ANSWER_MARKER in text:
         before, after = text.split(ANSWER_MARKER, 1)
-        body = render_markdown(before.strip())
+        body = render_markdown(before.strip(), citations)
         body += (
             '<details class="answer-key">'
             f"<summary>{_KEY_TITLES[safe_mode]}</summary>"
-            f'<div class="answer-key-body">{render_markdown(after.strip())}</div>'
+            f'<div class="answer-key-body">{render_markdown(after.strip(), citations)}</div>'
             "</details>"
         )
-        return _answer_document(body, safe_mode, format_label)
+        return _answer_document(body, safe_mode, format_label, source_note)
     if safe_mode == "flashcards":
         deck = _flashcards_html(text)
         if deck:
-            return _answer_document(deck, safe_mode, format_label)
-    return _answer_document(render_markdown(text), safe_mode, format_label)
+            return _answer_document(deck, safe_mode, format_label, source_note)
+    return _answer_document(render_markdown(text, citations), safe_mode, format_label, source_note)

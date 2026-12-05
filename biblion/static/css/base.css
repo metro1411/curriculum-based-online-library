@@ -101,8 +101,11 @@ details > summary { cursor: pointer; }
 .has-overlay { overflow: hidden; }
 
 /* Motion -------------------------------------------------------------------- */
-.fade-in { animation: fadeIn var(--dur-slow) var(--ease) both; }
-.slide-up { animation: slideUp var(--dur-slow) var(--ease) both; }
+/* One entrance fade, on the page container only, and only when the
+   reader has not asked for reduced motion. Cards and headings never animate. */
+@media (prefers-reduced-motion: no-preference) {
+  .page-main { animation: fadeIn var(--dur-base) var(--ease) both; }
+}
 
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
 @keyframes slideUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }

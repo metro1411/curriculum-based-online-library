@@ -155,7 +155,7 @@ class Config:
     LOAD_BUNDLED_PROSPECTUS = os.environ.get("LOAD_BUNDLED_PROSPECTUS", "1") == "1"
 
     APP_NAME = "Biblion"
-    APP_TAGLINE = "The curriculum-based online library."
+    APP_TAGLINE = "Course materials and a study assistant for your programme."
     AI_NAME = "Biblion AI"
     # The institution Biblion serves. DIT is the shipped sample; another
     # institution sets these variables and uploads its own prospectus.

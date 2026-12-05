@@ -1,5 +1,7 @@
 """Secure registration and role-aware authentication for the learning hub."""
 
+import hmac
+import time
 from urllib.parse import urlparse
 
 from flask import Blueprint, render_template, request, redirect, url_for, flash, session, current_app
@@ -14,12 +16,36 @@ from biblion.models import (
 
 auth_bp = Blueprint("auth", __name__)
 
+# Failed sign-ins per (IP, identifier), kept in process memory: 10 failures
+# within 15 minutes lock that pair for the rest of the window.
+_FAILED_LOGINS = {}
+_MAX_FAILURES = 10
+_WINDOW_SECONDS = 15 * 60
+
+
+def _too_many_failures(key):
+    now = time.monotonic()
+    recent = [t for t in _FAILED_LOGINS.get(key, ()) if now - t < _WINDOW_SECONDS]
+    if recent:
+        _FAILED_LOGINS[key] = recent
+    else:
+        _FAILED_LOGINS.pop(key, None)
+    return len(recent) >= _MAX_FAILURES
+
+
+def _record_failure(key):
+    if len(_FAILED_LOGINS) > 10000:
+        _FAILED_LOGINS.clear()
+    _FAILED_LOGINS.setdefault(key, []).append(time.monotonic())
+
+
 def _safe_next(target):
     """Only allow redirecting to a same-site relative path."""
     if not target:
         return None
     parsed = urlparse(target)
-    if parsed.netloc or parsed.scheme or not target.startswith("/") or target.startswith("//"):
+    if (parsed.netloc or parsed.scheme or not target.startswith("/") or target.startswith("//")
+            or "\\" in target):
         return None
     return target
 
@@ -54,6 +80,10 @@ def _login_user_from_form():
     password = request.form.get("password") or ""
     remember = bool(request.form.get("remember"))
     next_url = _safe_next(request.form.get("next"))
+    throttle_key = (request.remote_addr or "", identifier)
+    if _too_many_failures(throttle_key):
+        flash("Too many failed sign-in attempts. Wait 15 minutes and try again.", "error")
+        return render_template("auth/login.html", next=request.form.get("next") or ""), 429
 
     user = User.query.filter(
         db.or_(
@@ -64,6 +94,7 @@ def _login_user_from_form():
     ).first()
 
     if user and user.check_password(password):
+        _FAILED_LOGINS.pop(throttle_key, None)
         if user.account_status == "pending":
             flash("Your lecturer account is waiting for Head of Department approval.", "warning")
         elif user.account_status == "rejected":
@@ -76,6 +107,7 @@ def _login_user_from_form():
             flash(f"Welcome back, {user.full_name.split()[0]}!", "success")
             return redirect(next_url or _destination(user))
     else:
+        _record_failure(throttle_key)
         flash("Incorrect ID number, email or password. Please try again.", "error")
 
     return render_template("auth/login.html", next=request.form.get("next") or request.args.get("next", ""))
@@ -185,7 +217,7 @@ def register():
                                            levels=levels, semesters=semesters)
             elif role == "admin":
                 code = current_app.config["ADMIN_ACTIVATION_CODE"]
-                if not code or (request.form.get("admin_activation_code") or "") != code:
+                if not code or not hmac.compare_digest((request.form.get("admin_activation_code") or "").encode(), code.encode()):
                     flash("A valid Curriculum Administrator activation code is required.", "error")
                     return render_template("auth/register.html", departments=departments, programmes=programmes,
                                            levels=levels, semesters=semesters)
@@ -198,7 +230,8 @@ def register():
                     return render_template("auth/register.html", departments=departments, programmes=programmes,
                                            levels=levels, semesters=semesters)
                 existing_head = User.query.filter_by(role="department_head", department_id=department.id).first()
-                if not current_app.config["HOD_ACTIVATION_CODE"] or activation_code != current_app.config["HOD_ACTIVATION_CODE"]:
+                hod_code = current_app.config["HOD_ACTIVATION_CODE"]
+                if not hod_code or not hmac.compare_digest(activation_code.encode(), hod_code.encode()):
                     flash("A valid protected Head of Department activation code is required.", "error")
                     return render_template("auth/register.html", departments=departments, programmes=programmes,
                                            levels=levels, semesters=semesters)
@@ -254,4 +287,7 @@ def logout():
     if current_user.is_authenticated:
         logout_user()
         flash("You have been logged out.", "info")
-    return redirect(url_for("main.landing"))
+    response = redirect(url_for("main.landing"))
+    # The landing page also tells the service worker to drop offline copies.
+    response.headers["Clear-Site-Data"] = '"cache"'
+    return response

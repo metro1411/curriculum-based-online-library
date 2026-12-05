@@ -1,6 +1,11 @@
 {% extends "base.html" %}
 {% import "partials/icons.html" as icons %}
 {% import "department/_macros.html" as gov %}
+{% import "partials/_charts.html" as charts %}
+{% macro coverage_cells(with_lecturer, with_files, modules) %}
+<td class="ax-cov__cell" data-label="With a lecturer"><span class="ax-cov__fig">{{ with_lecturer }} <small>of {{ modules }}</small></span><span class="ax-meter__track" role="img" aria-label="{{ with_lecturer }} of {{ modules }} live modules have a lecturer"><i style="width: {{ charts.pct(with_lecturer, modules) }}%"></i></span></td>
+<td class="ax-cov__cell" data-label="With files"><span class="ax-cov__fig">{{ with_files }} <small>of {{ modules }}</small></span><span class="ax-meter__track" role="img" aria-label="{{ with_files }} of {{ modules }} live modules have files"><i style="width: {{ charts.pct(with_files, modules) }}%"></i></span></td>
+{% endmacro %}
 {% block title %}Curriculum administration | {{ app_name }}{% endblock %}
 {% block content %}
 <div class="container fade-in gov-page">
@@ -57,28 +62,29 @@
   </section>
 
   <section class="card card-pad" aria-labelledby="departments-title">
-    <div class="section-header"><div><h2 id="departments-title">Departments</h2><p class="gov-muted">Live curriculum and people per department.</p></div></div>
+    <div class="section-header"><div><h2 id="departments-title">Departments</h2><p class="gov-muted">Live curriculum, coverage and people per department.</p></div><a class="btn btn-secondary btn-sm" href="{{ url_for('admin.coverage_export') }}" download>{{ icons.icon('download', size=14) }} Export all (CSV)</a></div>
     <div class="gov-table-card gov-table-card--flat">
-      <table class="gov-table gov-table--numbers">
-        <thead><tr><th>Department</th><th>Programmes</th><th>Live modules</th><th>No lecturer</th><th>Lecturers</th><th>Students</th><th>Not placed</th><th>Resources</th></tr></thead>
+      <table class="gov-table gov-table--numbers ax-cov">
+        <thead><tr><th>Department</th><th>Programmes</th><th>Live modules</th><th class="ax-cov__cell">With a lecturer</th><th class="ax-cov__cell">With files</th><th>Lecturers</th><th>Students</th><th>Not placed</th><th>Resources</th></tr></thead>
         <tbody>
         {% for row in overview %}
         <tr>
           <td data-label="Department"><strong>{{ row.department.name }}</strong><small>{% if row.head %}HOD: {{ row.head }}{% else %}No HOD yet{% endif %}{% if row.requests %} · {{ row.requests }} registration{{ 's' if row.requests != 1 }} waiting{% endif %}</small></td>
           <td data-label="Programmes">{{ row.programmes }}</td>
           <td data-label="Live modules">{{ row.modules }}</td>
-          <td data-label="No lecturer">{% if row.no_lecturer %}<span class="gov-num-warn">{{ row.no_lecturer }}</span>{% else %}0{% endif %}</td>
+          {% set cov = coverage.get(row.department.id, {}) %}
+          {{ coverage_cells(cov.with_lecturer or 0, cov.with_files or 0, row.modules) }}
           <td data-label="Lecturers">{{ row.lecturers }}</td>
           <td data-label="Students"><a href="{{ url_for('admin.students', department=row.department.id) }}">{{ row.students }}</a></td>
           <td data-label="Not placed">{% if row.unplaced %}<a class="gov-num-warn" href="{{ url_for('admin.students', department=row.department.id, placement='unplaced') }}">{{ row.unplaced }}</a>{% else %}0{% endif %}</td>
           <td data-label="Resources">{{ row.resources }}</td>
         </tr>
         {% else %}
-        <tr><td colspan="8">{{ gov.empty('layers', 'No departments yet', 'Departments appear when a prospectus is published.') }}</td></tr>
+        <tr><td colspan="9">{{ gov.empty('layers', 'No departments yet', 'Departments appear when a prospectus is published.') }}</td></tr>
         {% endfor %}
         </tbody>
         {% if overview|length > 1 %}
-        <tfoot><tr><th scope="row">All departments</th><td data-label="Programmes">{{ totals.programmes }}</td><td data-label="Live modules">{{ totals.modules }}</td><td data-label="No lecturer">{{ totals.no_lecturer }}</td><td data-label="Lecturers">{{ totals.lecturers }}</td><td data-label="Students">{{ totals.students }}</td><td data-label="Not placed">{{ totals.unplaced }}</td><td data-label="Resources">{{ totals.resources }}</td></tr></tfoot>
+        <tfoot><tr><th scope="row">All departments</th><td data-label="Programmes">{{ totals.programmes }}</td><td data-label="Live modules">{{ totals.modules }}</td>{% set all_cov = coverage.values()|list %}{{ coverage_cells(all_cov|sum(attribute='with_lecturer'), all_cov|sum(attribute='with_files'), totals.modules) }}<td data-label="Lecturers">{{ totals.lecturers }}</td><td data-label="Students">{{ totals.students }}</td><td data-label="Not placed">{{ totals.unplaced }}</td><td data-label="Resources">{{ totals.resources }}</td></tr></tfoot>
         {% endif %}
       </table>
     </div>

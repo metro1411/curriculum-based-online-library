@@ -1,0 +1,142 @@
+/* ==========================================================================
+   Analytics: one chart style for every role.
+   Single series, one hue. Mark colours were checked with the dataviz palette
+   validator (lightness band, chroma floor, >= 3:1 against the surface):
+   light #0d9488 on #fff, dark #17a899 on #0d1b19. Tracks are a lighter step
+   of the same teal ramp. Text never takes the mark colour.
+   ========================================================================== */
+
+:root {
+  --viz-mark: #0d9488;
+  --viz-mark-hover: #0f766e;
+  --viz-track: var(--accent-soft-2);
+  --viz-grid: var(--border);
+}
+:root[data-theme="dark"] {
+  --viz-mark: #17a899;
+  --viz-mark-hover: #2dd4bf;
+}
+
+/* Page scaffolding ------------------------------------------------------- */
+.ax-page { display: grid; gap: 20px; }
+.ax-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 20px; }
+.ax-head h1 { margin: 2px 0 4px; font-size: clamp(1.35rem, 2.6vw, 1.7rem); }
+.ax-head p { margin: 0; color: var(--text-2); font-size: 0.9rem; }
+.ax-head__controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ax-head__controls .form-select { min-width: 0; max-width: min(100%, 360px); }
+.ax-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
+.ax-grid > .ax-span { grid-column: 1 / -1; }
+.ax-card h2 { margin: 0 0 4px; font-size: 1rem; }
+.ax-card > p, .ax-sub { margin: 0 0 14px; color: var(--text-3); font-size: 0.82rem; }
+.ax-card__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; margin-bottom: 14px; }
+.ax-card__head h2 { margin: 0; }
+.ax-card__head p { margin: 0; color: var(--text-3); font-size: 0.82rem; }
+.ax-empty { margin: 0; padding: 18px 0 6px; color: var(--text-3); font-size: 0.88rem; }
+.ax-card > .ax-note, .ax-note { margin: 16px 0 0; color: var(--text-3); font-size: 0.78rem; }
+
+/* Figures: a row of plain numbers -------------------------------------- */
+.ax-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 0; margin: 0; padding: 0; }
+.ax-figures > div { padding: 14px 18px; border-left: 1px solid var(--border); }
+.ax-figures > div:first-child { border-left: 0; }
+.ax-figures dt { color: var(--text-3); font-size: 0.76rem; font-weight: 600; }
+.ax-figures dd { margin: 2px 0 0; color: var(--text); font-size: 1.5rem; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; }
+.ax-figures dd small { margin-left: 4px; color: var(--text-3); font-size: 0.78rem; font-weight: 500; letter-spacing: 0; }
+
+/* Headline coverage sentence ------------------------------------------- */
+.ax-card > .ax-lead, .ax-lead { margin: 0 0 14px; color: var(--text); font-size: 1.05rem; font-weight: 600; }
+
+/* Meter: one ratio against its whole ----------------------------------- */
+.ax-meters { display: grid; gap: 14px; }
+.ax-meter__head { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 6px; font-size: 0.84rem; }
+.ax-meter__label { color: var(--text-2); }
+.ax-meter__fig { color: var(--text-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ax-meter__fig strong { color: var(--text); }
+.ax-meter__track, .ax-cellbar, .ax-ranked__bar { display: block; height: 8px; overflow: hidden; border-radius: var(--radius-full); background: var(--viz-track); }
+.ax-meter__track i, .ax-cellbar i, .ax-ranked__bar i { display: block; height: 100%; border-radius: inherit; background: var(--viz-mark); }
+
+/* Ranked bars ------------------------------------------------------------ */
+.ax-ranked { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.ax-ranked__row { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(60px, 1fr) 2.5em; align-items: center; gap: 12px; font-size: 0.86rem; }
+.ax-ranked__name { overflow: hidden; color: var(--text); text-overflow: ellipsis; white-space: nowrap; }
+.ax-ranked__bar { height: 10px; border-radius: 0 4px 4px 0; background: transparent; }
+.ax-ranked__bar i { border-radius: 0 4px 4px 0; }
+.ax-ranked__fig { color: var(--text); font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+
+/* Columns over time ------------------------------------------------------ */
+.ax-chart { margin: 0; }
+.ax-columns { position: relative; padding: 18px 0 0 0; border-radius: var(--radius-xs); outline: none; }
+.ax-columns:focus-visible { box-shadow: var(--focus-ring); }
+.ax-columns__peak {
+  position: absolute; top: 0; left: 0; color: var(--text-3); font-size: 0.72rem; line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.ax-columns__plot {
+  display: flex; align-items: flex-end; justify-content: space-between; gap: 2px; height: 140px;
+  border-top: 1px solid var(--viz-grid); border-bottom: 1px solid var(--border-strong);
+}
+.ax-col { display: flex; flex: 1 1 0; align-items: flex-end; justify-content: center; height: 100%; min-width: 0; cursor: default; }
+.ax-col i { display: block; width: 100%; max-width: 24px; min-height: 0; border-radius: 4px 4px 0 0; background: var(--viz-mark); }
+.ax-columns__plot.is-dense .ax-col i { border-radius: 2px 2px 0 0; }
+.ax-col:hover i, .ax-col.is-active i { background: var(--viz-mark-hover); }
+.ax-col.is-active { background: var(--surface-3); }
+.ax-columns__axis { display: flex; justify-content: space-between; gap: 8px; margin-top: 6px; color: var(--text-3); font-size: 0.74rem; font-variant-numeric: tabular-nums; }
+.ax-caption { margin-top: 8px; color: var(--text-3); font-size: 0.78rem; }
+
+/* Tooltip (added by charts.js) ------------------------------------------ */
+.ax-tip {
+  position: absolute; z-index: 5; padding: 6px 9px; border: 1px solid var(--border-strong); border-radius: var(--radius-xs);
+  background: var(--surface); box-shadow: var(--shadow-sm); pointer-events: none; white-space: nowrap; transform: translate(-50%, -100%);
+}
+.ax-tip strong { display: block; color: var(--text); font-size: 0.86rem; }
+.ax-tip span { color: var(--text-3); font-size: 0.74rem; }
+
+/* Table twin ------------------------------------------------------------- */
+.ax-table { margin-top: 10px; font-size: 0.8rem; }
+.ax-table summary { width: fit-content; color: var(--accent-text); cursor: pointer; font-weight: 600; }
+.ax-table table { margin-top: 8px; }
+.ax-table .gov-table td, .ax-table .gov-table th { padding: 6px 10px; }
+
+/* Topic list (student) --------------------------------------------------- */
+.ax-topics { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.ax-topics li { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid var(--border); font-size: 0.88rem; }
+.ax-topics li:first-child { border-top: 0; }
+.ax-topics__state { flex: 0 0 auto; color: var(--text-3); font-size: 0.78rem; }
+.ax-topics li.is-open .ax-topics__state { color: var(--text-2); }
+.ax-topics__mark { display: inline-block; width: 8px; height: 8px; margin-right: 8px; border: 2px solid var(--viz-mark); border-radius: 50%; vertical-align: 1px; }
+.ax-topics li.is-open .ax-topics__mark { background: var(--viz-mark); }
+
+/* Files table (lecturer) and coverage tables ----------------------------- */
+.ax-files td:first-child strong { display: block; overflow-wrap: anywhere; }
+.ax-files .ax-cellbar { width: 72px; margin-left: auto; }
+.ax-cov td .ax-meter__track { min-width: 80px; margin-top: 5px; }
+.ax-cov .ax-cov__cell { min-width: 150px; text-align: left !important; }
+.ax-cov__fig { font-variant-numeric: tabular-nums; }
+.ax-cov__fig small { color: var(--text-3); }
+
+/* Per-file counts on lecturer resource rows ----------------------------- */
+.ax-filecount { display: block; margin-top: 2px; color: var(--text-3); font-size: 0.76rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 900px) {
+  .ax-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .ax-page { gap: 14px; }
+  .ax-head__controls, .ax-head__controls form, .ax-head__controls .form-select { width: 100%; max-width: none; }
+  .ax-head__controls .btn { flex: 1 1 auto; }
+  .ax-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ax-figures > div { padding: 12px 14px; border-left: 0; border-top: 1px solid var(--border); }
+  .ax-figures > div:nth-child(-n+2) { border-top: 0; }
+  .ax-figures > div:nth-child(even) { border-left: 1px solid var(--border); }
+  .ax-columns__plot { height: 110px; }
+  .ax-ranked__row { grid-template-columns: minmax(0, 1fr) 2.5em; gap: 4px 10px; }
+  .ax-ranked__bar { grid-column: 1 / -1; grid-row: 2; }
+  .gov-table.ax-cov td.ax-cov__cell { grid-column: 1 / -1; display: grid; grid-template-columns: 7.5rem minmax(60px, 1fr) auto; align-items: center; gap: 12px; min-width: 0; }
+  .gov-table.ax-cov td.ax-cov__cell .ax-cov__fig { order: 3; white-space: nowrap; }
+  .gov-table.ax-cov td.ax-cov__full { grid-column: 1 / -1; }
+  .gov-table.ax-cov td.ax-cov__cell .ax-meter__track { order: 2; width: auto; min-width: 0; margin: 0; }
+  .gov-table.ax-files td.ax-files__bar, .gov-table.ax-files th:nth-child(3) { display: none; }
+}
+@media (forced-colors: active) {
+  .ax-col i, .ax-meter__track i, .ax-cellbar i, .ax-ranked__bar i { background: CanvasText; }
+}
+.gov-coverage-card { margin-top: 12px; }

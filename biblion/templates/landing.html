@@ -3,30 +3,46 @@
 {% block title %}{{ app_name }} | {{ institution.name }}{% endblock %}
 
 {% block content %}
-<section class="hero hero--institutional">
-  <div class="hero__bg"></div>
-  <div class="container">
-    <span class="eyebrow">{{ icons.icon('biblion', size=15) }} {{ institution.name }}</span>
-    <h1 class="fade-in">Every module.<br>Every resource. <em>One library.</em></h1>
-    <p class="hero__desc fade-in">Your {{ institution.short_name }} modules as the prospectus sets them, your lecturers' materials, and {{ ai_name }} to explain them.</p>
-    <div class="hero-actions hero-actions--center slide-up">
-      <a href="{{ url_for('auth.register') }}" class="btn btn-primary btn-lg">{{ icons.icon('users', size=18) }} Create account</a>
-      <a href="{{ url_for('auth.login') }}" class="btn btn-secondary btn-lg">Sign in {{ icons.icon('arrow-right', size=18) }}</a>
+<section class="landing">
+  <div class="container landing__inner">
+    <div class="landing__copy">
+      <p class="landing__kicker">{{ institution.name }}</p>
+      <h1>Every {{ institution.short_name }} module's notes, past papers and lecturer files in one place.</h1>
+      <p class="landing__tagline">Course materials and a study assistant for your programme.</p>
+      <div class="hero-actions">
+        <a href="{{ url_for('auth.register') }}" class="btn btn-primary btn-lg">Create account</a>
+        <a href="{{ url_for('auth.login') }}" class="btn btn-secondary btn-lg">Sign in</a>
+      </div>
+      {% if module_count %}
+      <p class="landing__facts">{{ '{:,}'.format(module_count) }} module{{ '' if module_count == 1 else 's' }}{% if file_count %} · {{ '{:,}'.format(file_count) }} lecturer file{{ '' if file_count == 1 else 's' }}{% endif %}</p>
+      {% endif %}
     </div>
+
+    {% if preview %}
+    <figure class="landing-preview" aria-label="A module as students see it">
+      <div class="landing-preview__bar"><span>{{ preview.code or 'Code pending' }}</span><span>{{ preview.semester.nta_level.programme.name }}</span></div>
+      <div class="landing-preview__body">
+        <strong class="landing-preview__title">{{ preview.name }}</strong>
+        <p class="landing-preview__meta">{{ preview.semester.nta_level.display_label }} · {{ preview.semester.label }}{% if preview.credits_label %} · {{ preview.credits_label }} credits{% endif %}</p>
+        <ul>
+          {% for item in preview_files %}
+          <li><span>{{ item.title }}</span><small>{{ item.type_label }}{% if item.file_size_bytes %} · {{ item.file_size_bytes|filesize }}{% endif %} · {{ item.uploaded_by.full_name }}</small></li>
+          {% else %}
+          <li><span>No lecturer files yet</span><small>Files appear here once a lecturer publishes them.</small></li>
+          {% endfor %}
+        </ul>
+      </div>
+      <figcaption>A live module from the library.</figcaption>
+    </figure>
+    {% endif %}
   </div>
 </section>
 
-<section class="section section--surface">
-  <div class="container">
-    <div class="section-heading-row">
-      <div><h2 class="section-title">How it works</h2></div>
-    </div>
-    <div class="feature-grid feature-grid--three">
-      <article class="card feature-card"><span class="feature-card__icon">{{ icons.icon('layers') }}</span><h3>Your modules</h3><p>Department, programme, level, semester and module, exactly as the live prospectus sets them.</p></article>
-      <article class="card feature-card"><span class="feature-card__icon">{{ icons.icon('message') }}</span><h3>{{ ai_name }}</h3><p>Answers from lecturer materials and the prospectus first, each labelled with its source. Attach a photo or PDF to ask about it.</p></article>
-      <article class="card feature-card"><span class="feature-card__icon">{{ icons.icon('bar-chart') }}</span><h3>Lecturers and HODs</h3><p>Lecturers publish resources and answer anonymous questions; Heads of Department approve them and keep modules current.</p></article>
-    </div>
+<section class="landing-notes">
+  <div class="container landing-notes__inner">
+    <p><strong>Students</strong> see the modules for their programme, level and semester, with files their lecturers have approved. Ask the study assistant about a file, or ask a lecturer without showing your name.</p>
+    <p><strong>Lecturers</strong> upload into the modules their Head of Department approved. <strong>Heads of Department</strong> keep modules and lecturers current.</p>
+    <p class="text-small"><a href="{{ url_for('main.privacy') }}">How your data is handled</a></p>
   </div>
 </section>
-
 {% endblock %}
