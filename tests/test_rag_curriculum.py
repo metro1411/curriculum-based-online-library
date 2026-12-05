@@ -4,10 +4,10 @@ from types import SimpleNamespace
 
 import pytest
 
-import ai_engine
-import curriculum_context
+from biblion.ai import engine as ai_engine
+from biblion.ai import curriculum_context
 from conftest import STUDENT, db
-from models import (
+from biblion.models import (
     AIMessage, CurriculumVersion, Module, ProspectusChunk, ProspectusDocument, Resource, Semester, User,
 )
 
@@ -58,7 +58,7 @@ def test_out_of_curriculum_question_is_labelled_not_refused(app, seeded):
         scope, _, _ = _scope("Who won the football world cup in South Africa?", _student(app))
         assert scope == "outside_curriculum"
         assert curriculum_context.CONTEXT_LABELS[scope] == (
-            "General information — not identified as part of your current DIT curriculum.")
+            "General information: not part of your current DIT curriculum.")
 
 
 def test_general_academic_classification_uses_curriculum_vocabulary():
@@ -104,7 +104,7 @@ def test_learning_objectives_improve_retrieval(app, seeded, lecturer):
                             learning_objectives="Sketch a Nyquistplot and interpret encirclements")
         db.session.add(resource)
         db.session.flush()
-        from models import ResourceChunk
+        from biblion.models import ResourceChunk
         db.session.add(ResourceChunk(resource_id=resource.id, chunk_index=0,
                                      content="Unit 9 reference link. Nyquistplot encirclements"))
         db.session.flush()
@@ -181,7 +181,7 @@ def test_ai_answer_is_labelled_and_saved(app, student, seeded, fake_gemini):
         saved = db.session.get(AIMessage, off_topic["message_id"])
         assert saved.context_label == "outside_curriculum"
     page = student.get(f"/ai?conversation_id={off_topic['conversation_id']}")
-    assert b"not identified as part of your current DIT curriculum" in page.data
+    assert b"not part of your current DIT curriculum" in page.data
 
 
 def test_api_ask_returns_context_label(app, student, seeded, fake_gemini):

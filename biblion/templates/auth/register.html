@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% import "partials/icons.html" as icons %}
+{% block title %}Create account | {{ app_name }}{% endblock %}
+{% block content %}
+<div class="container-narrow registration-page">
+  <div class="page-header">
+    <h1>Create your account</h1>
+    <p>Your ID number sets your account type. <a href="{{ url_for('main.privacy') }}">What we store and why</a>.</p>
+  </div>
+  <form method="POST" class="card card-pad registration-form" data-registration-form>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="registration-role-hint" data-registration-hint>Enter an 8-10 digit ID: 2403 for students, 1403 for lecturers, 5000 for the Head of Department or 9000 for the Curriculum Administrator.</div>
+    <div class="form-grid form-grid--two">
+      <div class="form-group"><label class="form-label" for="registration_number">Registration / staff ID</label><input class="form-input" id="registration_number" name="registration_number" value="{{ request.form.get('registration_number', '') }}" inputmode="numeric" pattern="[0-9]{8,10}" minlength="8" maxlength="10" required placeholder="2403xxxx"></div>
+      <div class="form-group"><label class="form-label" for="full_name">Full name</label><input class="form-input" id="full_name" name="full_name" value="{{ request.form.get('full_name', '') }}" required autocomplete="name" placeholder="Your full name"></div>
+      <div class="form-group"><label class="form-label" for="email">Email address</label><input class="form-input" id="email" name="email" type="email" value="{{ request.form.get('email', '') }}" required autocomplete="email" placeholder="you@example.com"></div>
+      <div class="form-group" data-department-field>
+        <label class="form-label" for="department_id">Department</label>
+        <select class="form-select" id="department_id" name="department_id" required data-registration-department>
+          <option value="">Choose your department</option>
+          {% for item in departments %}<option value="{{ item.id }}" {% if request.form.get('department_id') == item.id|string %}selected{% endif %}>{{ item.name }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="form-group"><label class="form-label" for="password">Password</label><input class="form-input" id="password" name="password" type="password" required minlength="12" autocomplete="new-password" placeholder="At least 12 characters"></div>
+      <div class="form-group"><label class="form-label" for="password_confirm">Confirm password</label><input class="form-input" id="password_confirm" name="password_confirm" type="password" required minlength="12" autocomplete="new-password" placeholder="Repeat your password"></div>
+    </div>
+
+    <fieldset class="registration-fields" data-role-fields="student" hidden>
+      <legend>Your academic placement</legend>
+      <p class="form-help">This links you to your modules.</p>
+      <div class="form-grid form-grid--two">
+        <div class="form-group"><label class="form-label" for="programme_id">Programme</label><select class="form-select" id="programme_id" name="programme_id" data-role-required><option value="">Choose a programme</option>{% for item in programmes %}<option value="{{ item.id }}" data-department-id="{{ item.department_id }}" {% if request.form.get('programme_id') == item.id|string %}selected{% endif %}>{{ item.name }}</option>{% endfor %}</select></div>
+        <div class="form-group"><label class="form-label" for="nta_level_id">{{ institution.level_name }}</label><select class="form-select" id="nta_level_id" name="nta_level_id" data-role-required><option value="">Choose a level</option>{% for item in levels %}<option value="{{ item.id }}" data-programme-id="{{ item.programme_id }}" {% if request.form.get('nta_level_id') == item.id|string %}selected{% endif %}>{{ item.label }} - {{ item.programme.name }}</option>{% endfor %}</select></div>
+        <div class="form-group"><label class="form-label" for="semester_id">Semester</label><select class="form-select" id="semester_id" name="semester_id" data-role-required><option value="">Choose a semester</option>{% for item in semesters %}<option value="{{ item.id }}" data-level-id="{{ item.nta_level_id }}" {% if request.form.get('semester_id') == item.id|string %}selected{% endif %}>{{ item.label }} - {{ item.nta_level.label }}</option>{% endfor %}</select></div>
+      </div>
+    </fieldset>
+
+    <fieldset class="registration-fields" data-role-fields="lecturer" hidden>
+      <legend>Lecturer request</legend>
+      <p class="form-help">Your account stays pending until your Head of Department approves it.</p>
+      <div class="form-grid form-grid--two">
+        <div class="form-group"><label class="form-label" for="teaching_interest">Teaching area</label><input class="form-input" id="teaching_interest" name="teaching_interest" value="{{ request.form.get('teaching_interest', '') }}" placeholder="e.g. Control Engineering"></div>
+      </div>
+      <div class="form-group"><label class="form-label" for="request_note">Short note for the Head of Department</label><textarea class="form-textarea" id="request_note" name="request_note" rows="3" placeholder="Relevant teaching responsibility or module request">{{ request.form.get('request_note', '') }}</textarea></div>
+    </fieldset>
+
+    <fieldset class="registration-fields" data-role-fields="department_head" hidden>
+      <legend>Head of Department activation</legend>
+      <p class="form-help">Enter the activation code from your system administrator.</p>
+      <div class="form-group"><label class="form-label" for="hod_activation_code">Activation code</label><input class="form-input" id="hod_activation_code" name="hod_activation_code" type="password" autocomplete="off" data-role-required></div>
+    </fieldset>
+    <fieldset class="registration-fields" data-role-fields="admin" hidden>
+      <legend>Curriculum Administrator activation</legend>
+      <p class="form-help">The Curriculum Administrator manages the prospectus for every department. Enter the activation code from your system administrator.</p>
+      <div class="form-group"><label class="form-label" for="admin_activation_code">Activation code</label><input class="form-input" id="admin_activation_code" name="admin_activation_code" type="password" autocomplete="off" data-role-required></div>
+    </fieldset>
+    <p class="text-small text-muted mb-0">By creating an account you agree to the <a href="{{ url_for('main.privacy') }}">privacy notice</a>. Study assistant questions are processed by Google Gemini outside {{ institution.country }}.</p>
+    <button class="btn btn-primary btn-lg" type="submit">Create account</button>
+    <p class="text-muted text-small mb-0">Already have an account? <a href="{{ url_for('auth.login') }}">Sign in</a></p>
+  </form>
+</div>
+{% endblock %}

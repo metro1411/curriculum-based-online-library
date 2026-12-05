@@ -1,8 +1,6 @@
 """AI answer formatting: maths, flashcards, quizzes and provider errors."""
 
-import ai_engine
-
-
+from biblion.ai import engine as ai_engine
 def test_authentication_failures_give_an_actionable_message():
     message = ai_engine._provider_error_message(Exception("401 UNAUTHENTICATED"))
     assert "credentials" in message.lower()
@@ -36,7 +34,7 @@ The ratio is \frac{1}{2}.""",
     assert "∑" in html and "≤" in html and "math-matrix" in html
     assert 'class="ai-answer-document__header"' in html
     assert 'class="ai-answer-document__content"' in html
-    assert "Solve Question" in html
+    assert ">Solution<" in html
 
 
 def test_stray_commands_convert_but_code_is_untouched():

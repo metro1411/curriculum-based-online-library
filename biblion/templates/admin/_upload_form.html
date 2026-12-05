@@ -1,0 +1,22 @@
+{% import "partials/icons.html" as icons %}
+<form method="POST" action="{{ url_for('admin.prospectus') }}" enctype="multipart/form-data" class="gov-upload" data-gov-upload
+      data-gov-confirm="Publish this prospectus? A clean read replaces the live modules in every department. You can undo it until lecturers add content." data-gov-confirm-title="Upload and publish">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="form-file-drop">
+    {{ icons.icon('upload', size=22) }}
+    <p class="form-file-drop__title">Choose the prospectus file</p>
+    <p class="form-file-drop__hint">Text PDF, DOCX or the CSV template. Scanned PDFs cannot be read.</p>
+    <p data-filename hidden></p>
+    <input type="file" id="prospectus-file" name="file" accept=".pdf,.docx,.txt,.md,.csv" aria-label="Prospectus file">
+  </div>
+  <div class="form-grid form-grid--two mt-4">
+    <div class="form-group"><label class="form-label" for="prospectus-title">Title</label><input class="form-input" id="prospectus-title" name="title" maxlength="250" placeholder="e.g. Prospectus 2026/2027" required></div>
+    <div class="form-group"><label class="form-label" for="prospectus-year">Academic year</label><input class="form-input" id="prospectus-year" name="academic_year_label" pattern="\d{4}/\d{4}" placeholder="2026/2027" required></div>
+  </div>
+  <label class="form-check"><input type="checkbox" name="allow_large_change"> Allow a large change (retires more than half of the live modules)</label>
+  <div class="gov-progress" data-gov-progress hidden>
+    <div class="gov-progress__track"><i data-gov-progress-bar></i></div>
+    <p data-gov-progress-text role="status">Uploading…</p>
+  </div>
+  <button class="btn btn-primary mt-4" data-gov-upload-button>{{ icons.icon('upload', size=16) }} Upload and publish</button>
+</form>

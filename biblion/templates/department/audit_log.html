@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% import "partials/icons.html" as icons %}
+{% import "department/_macros.html" as gov %}
+{% block title %}Audit log | {{ app_name }}{% endblock %}
+{% block content %}
+{% set endpoint = area ~ '.audit_log' %}
+<div class="container fade-in gov-page">
+  <header class="page-header">
+    <span class="page-header__eyebrow">{{ department.name if department else 'All departments' }}</span>
+    <h1>Audit log</h1>
+    <p>{% if area == 'admin' %}Prospectus uploads, module changes, approvals, placements and role changes across every department.{% else %}Approvals, module changes, placements and other sensitive actions in your department.{% endif %}</p>
+  </header>
+
+  <form method="GET" action="{{ url_for(endpoint) }}" class="card gov-filters" data-gov-filter role="search" aria-label="Filter the audit log">
+    {{ gov.search_field(filters.actor, "Person, email or “system”", name="actor") }}
+    <select class="form-select" name="action" aria-label="Action"><option value="">All actions</option>{% for action in actions %}<option value="{{ action }}"{{ ' selected' if action == filters.action }}>{{ gov.action_label(action) }}</option>{% endfor %}</select>
+    {% if departments %}<select class="form-select" name="department" aria-label="Department"><option value="">All departments</option>{% for item in departments %}<option value="{{ item.id }}"{{ ' selected' if item.id == filters.department }}>{{ item.name }}</option>{% endfor %}</select>{% endif %}
+    <label class="gov-date"><span>From</span><input class="form-input" type="date" name="from" value="{{ filters.start.isoformat() if filters.start else '' }}"></label>
+    <label class="gov-date"><span>To</span><input class="form-input" type="date" name="to" value="{{ filters.end.isoformat() if filters.end else '' }}"></label>
+    <noscript><button class="btn btn-secondary">Apply</button></noscript>
+  </form>
+
+  <div id="gov-results" data-gov-region data-gov-results aria-live="polite">
+    {% if filters.action or filters.actor or filters.start or filters.end or filters.department %}<div class="gov-results-bar"><span class="gov-muted">Filtered</span><a class="text-link" data-gov-page href="{{ url_for(endpoint) }}">Clear filters</a></div>{% endif %}
+    <div class="card gov-table-card">
+      <table class="gov-table">
+        <thead><tr><th>When</th><th>Action</th><th>Target</th><th>By</th>{% if area == 'admin' %}<th>Department</th>{% endif %}</tr></thead>
+        <tbody>
+        {% for row in audit_logs %}
+        <tr>
+          <td data-label="When"><time datetime="{{ row.created_at.isoformat() }}">{{ row.created_at.strftime('%d %b %Y') }}</time><small>{{ row.created_at.strftime('%H:%M') }}</small></td>
+          <td data-label="Action"><span class="gov-dot gov-dot--{{ gov.action_tone(row.action) }}" aria-hidden="true"></span> <strong>{{ gov.action_label(row.action) }}</strong></td>
+          <td data-label="Target">{{ row.target_label or row.target_type }}<small>{{ row.target_type }}{% if row.target_id %} #{{ row.target_id }}{% endif %}</small></td>
+          <td data-label="By">{{ row.actor.full_name if row.actor else 'System' }}{% if row.ip_address %}<small>{{ row.ip_address }}</small>{% endif %}</td>
+          {% if area == 'admin' %}<td data-label="Department">{{ row.department.name if row.department else '—' }}</td>{% endif %}
+        </tr>
+        {% else %}
+        <tr><td colspan="5">{{ gov.empty('shield-check', 'No entries match', 'Change or clear the filters.') }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {{ gov.pagination(page, endpoint, page_args, 'entries') }}
+  </div>
+</div>
+{% endblock %}
+{% block extra_scripts %}<script src="{{ asset_url('js/governance.js') }}" defer></script>{% endblock %}

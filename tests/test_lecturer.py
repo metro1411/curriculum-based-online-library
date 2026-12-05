@@ -5,7 +5,7 @@ import io
 import pytest
 
 from conftest import db, sign_in, STUDENT
-from models import LecturerAssignment, Module, Resource, Topic, User
+from biblion.models import LecturerAssignment, Module, Resource, Topic, User
 
 TOPIC = {
     "unit_label": "Lab 1",
@@ -27,19 +27,33 @@ def topic_id(app, lecturer, seeded):
         return Topic.query.filter_by(module_id=module_id, title=TOPIC["title"]).order_by(Topic.id.desc()).first().id
 
 
-@pytest.mark.parametrize("path", ["/lecturer/workspace", "/lecturer/resources", "/lecturer/questions", "/lecturer/upload"])
+@pytest.mark.parametrize("path", ["/lecturer/dashboard", "/lecturer/resources", "/lecturer/questions", "/lecturer/upload",
+                                  "/lecturer/announcements"])
 def test_lecturer_pages_render(lecturer, path):
     assert lecturer.get(path).status_code == 200
 
 
-def test_workspace_routes_selected_module(lecturer, seeded):
+def test_home_lists_approved_modules_with_quick_actions(lecturer, seeded):
     module_id = seeded["teaching_module_id"]
-    assert b"Select &amp; manage topics" in lecturer.get("/lecturer/workspace").data
+    html = lecturer.get("/lecturer/dashboard").get_data(as_text=True)
+    assert f"/lecturer/module/{module_id}/content#upload" in html
+    assert f"/ai?module_id={module_id}" in html
+    assert "Code pending" not in html and "Claim a module" in html
+
+
+def test_old_workspace_urls_still_work(lecturer, seeded):
+    module_id = seeded["teaching_module_id"]
+    assert lecturer.get("/lecturer/workspace").headers["Location"].endswith("/lecturer/dashboard")
     topics = lecturer.post("/lecturer/workspace", data={"module_id": module_id, "destination": "topics"})
     assert topics.headers["Location"].endswith(f"/lecturer/module/{module_id}/content")
     dashboard = lecturer.post("/lecturer/workspace", data={"module_id": module_id, "destination": "dashboard"})
     assert dashboard.headers["Location"].endswith("/lecturer/dashboard")
-    assert lecturer.get("/lecturer/dashboard").status_code == 200
+    assert lecturer.get(f"/lecturer/module/{module_id}").headers["Location"].endswith(f"/lecturer/module/{module_id}/content")
+    assert lecturer.get(f"/lecturer/module/{module_id}/insights").status_code == 200
+    # Every step of the retired upload wizard lands on the direct upload page.
+    for path in ("/lecturer/upload/electrical", "/lecturer/upload/electrical/bme",
+                 "/lecturer/upload/electrical/bme/level/5", "/lecturer/upload/electrical/bme/level/5/semester/1"):
+        assert lecturer.get(path).headers["Location"].endswith("/lecturer/upload")
 
 
 def test_lecturer_cannot_edit_unassigned_modules(app, lecturer):

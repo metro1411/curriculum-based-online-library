@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% import "partials/icons.html" as icons %}
+{% import "department/_macros.html" as gov %}
+{% block title %}Lecturers | {{ app_name }}{% endblock %}
+{% block content %}
+<div class="container fade-in gov-page">
+  <header class="page-header page-header--split">
+    <div>
+      <span class="page-header__eyebrow">{{ department.name }}</span>
+      <h1>Lecturers</h1>
+      <p>Pause access when staff change. Their modules, resources and history are kept.</p>
+    </div>
+    <div class="hero-actions">
+      <a class="btn btn-secondary" href="{{ url_for('department.lecturer_requests') }}">Registrations{% if pending_requests %} <span class="badge badge-warning">{{ pending_requests }}</span>{% endif %}</a>
+      <a class="btn btn-secondary" href="{{ url_for('department.module_claims') }}">Module claims</a>
+    </div>
+  </header>
+
+  <form method="GET" action="{{ url_for('department.lecturers') }}" class="card gov-filters" data-gov-filter role="search" aria-label="Filter lecturers">
+    {{ gov.search_field(filters.q, "Search name, email or staff number") }}
+    <select class="form-select" name="status" aria-label="Status">{% for value, label in [('all', 'All lecturers'), ('active', 'Active'), ('pending', 'Awaiting approval'), ('inactive', 'Deactivated')] %}<option value="{{ value }}"{{ ' selected' if value == filters.status }}>{{ label }}{% if value != 'all' %} ({{ counts.get(value, 0) }}){% endif %}</option>{% endfor %}</select>
+    <noscript><button class="btn btn-secondary">Apply</button></noscript>
+  </form>
+
+  <div id="gov-results" data-gov-region data-gov-results aria-live="polite">
+    <div class="card gov-list">
+      {% for lecturer in lecturers %}
+      {% set state = 'active' if lecturer.is_active_account else ('pending' if lecturer.account_status == 'pending' else 'inactive') %}
+      <article class="gov-row" data-gov-item>
+        <span class="profile-avatar gov-avatar" aria-hidden="true">{{ lecturer.full_name[:1]|upper }}</span>
+        <div class="gov-row__main">
+          <strong>{{ lecturer.full_name }} <span class="badge badge-{{ {'active': 'teal', 'pending': 'warning', 'inactive': 'neutral'}[state] }}">{{ {'active': 'Active', 'pending': 'Awaiting approval', 'inactive': 'Deactivated'}[state] }}</span></strong>
+          <span>{{ lecturer.registration_number or 'No staff number' }} · {{ lecturer.email }}</span>
+          <small>{% set taught = teaching.get(lecturer.id, []) %}{% if taught %}Teaches {{ taught[:4]|join(', ') }}{% if taught|length > 4 %} and {{ taught|length - 4 }} more{% endif %}{% else %}No approved modules{% endif %}{% if pending.get(lecturer.id) %} · <a href="{{ url_for('department.module_claims', status='pending', q=lecturer.full_name) }}">{{ pending[lecturer.id] }} claim{{ 's' if pending[lecturer.id] != 1 }} pending</a>{% endif %}</small>
+        </div>
+        <div class="gov-row__actions">
+          {% if state == 'pending' %}
+          <a class="btn btn-secondary btn-sm" href="{{ url_for('department.lecturer_requests', status='pending', q=lecturer.registration_number or lecturer.email) }}">Review</a>
+          {% elif lecturer.is_active_account %}
+          <form method="POST" action="{{ url_for('department.deactivate_lecturer', user_id=lecturer.id) }}" data-gov-action data-gov-confirm="Deactivate {{ lecturer.full_name }}? Their records are kept and access can be restored." data-gov-confirm-title="Deactivate lecturer">{{ gov.csrf() }}<input type="hidden" name="next" value="{{ request.full_path }}"><button class="btn btn-ghost-danger btn-sm">Deactivate</button></form>
+          {% else %}
+          <form method="POST" action="{{ url_for('department.reactivate_lecturer', user_id=lecturer.id) }}" data-gov-action>{{ gov.csrf() }}<input type="hidden" name="next" value="{{ request.full_path }}"><button class="btn btn-secondary btn-sm">Reactivate</button></form>
+          {% endif %}
+        </div>
+      </article>
+      {% else %}
+      {{ gov.empty('users', 'No lecturers match' if filters.q or filters.status != 'all' else 'No lecturers yet', 'Lecturers appear here after you approve their registration.') }}
+      {% endfor %}
+    </div>
+    {{ gov.pagination(page, 'department.lecturers', page_args, 'lecturers') }}
+  </div>
+</div>
+{% endblock %}
+{% block extra_scripts %}<script src="{{ asset_url('js/governance.js') }}" defer></script>{% endblock %}

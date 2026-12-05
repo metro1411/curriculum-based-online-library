@@ -1,0 +1,44 @@
+{% import "partials/icons.html" as icons %}
+
+{% macro resource_type_icon(resource_type) %}
+{%- if resource_type == 'video' -%}play-circle
+{%- elif resource_type == 'presentation' -%}grid
+{%- elif resource_type == 'book' -%}book-open
+{%- elif resource_type in ('past_paper', 'assignment') -%}file-text
+{%- elif resource_type == 'practical_guide' -%}layers
+{%- else -%}file-text
+{%- endif -%}
+{% endmacro %}
+
+{# "Download · 2.4 MB": the size is always shown before a download starts. #}
+{% macro download_label(resource) -%}
+Download{% if resource.file_size_bytes %} · {{ resource.file_size_bytes|filesize }}{% endif %}
+{%- endmacro %}
+
+{% macro resource_card(resource) %}
+<article class="card resource-card">
+  <div class="resource-card__top">
+    <span class="resource-card__type">{{ icons.icon(resource_type_icon(resource.resource_type)|trim, size=15) }} {{ resource.type_label }}</span>
+    {% if resource.is_verified %}
+      <span class="badge badge-verified">{{ icons.icon('check', size=12) }} Approved for this module</span>
+    {% else %}
+      <span class="badge badge-pending">{{ icons.icon('clock', size=12) }} Pending review</span>
+    {% endif %}
+  </div>
+  <h4><a href="{{ url_for('student.resource_view', resource_id=resource.id) }}">{{ resource.title }}</a></h4>
+  {% if resource.description %}<p class="resource-card__desc">{{ resource.description }}</p>{% endif %}
+  <p class="resource-card__meta">
+    {% if resource.file_size_bytes %}<span>{{ resource.file_size_bytes|filesize }}</span>{% elif resource.is_external %}<span>Link</span>{% endif %}
+    <span>{{ resource.uploaded_by.full_name }}</span>
+    <span>{{ resource.created_at.strftime('%d %b %Y') }}</span>
+  </p>
+  <div class="resource-card__actions">
+    <a class="btn btn-secondary btn-sm" href="{{ url_for('student.resource_view', resource_id=resource.id) }}">{{ 'Play video' if resource.resource_type == 'video' else 'Open' }}</a>
+    {% if resource.stored_filename %}
+    <a class="btn btn-ghost btn-sm" href="{{ url_for('student.resource_download', resource_id=resource.id) }}">{{ icons.icon('download', size=14) }} {{ download_label(resource) }}</a>
+    {% elif resource.external_url %}
+    <a class="btn btn-ghost btn-sm" href="{{ resource.external_url }}" target="_blank" rel="noopener">{{ icons.icon('external-link', size=14) }} Open link</a>
+    {% endif %}
+  </div>
+</article>
+{% endmacro %}

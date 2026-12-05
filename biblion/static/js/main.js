@@ -1,0 +1,594 @@
+(function () {
+  "use strict";
+
+  function csrfToken() {
+    var meta = document.querySelector('meta[name="csrf-token"]');
+    return meta ? meta.getAttribute("content") : "";
+  }
+
+  function escapeHtml(value) {
+    var element = document.createElement("div");
+    element.textContent = value || "";
+    return element.innerHTML;
+  }
+
+  window.showToast = function (message, type) {
+    var container = document.querySelector(".toast-container");
+    if (!container) {
+      container = document.createElement("div");
+      container.className = "toast-container";
+      document.body.appendChild(container);
+    }
+    var toast = document.createElement("div");
+    toast.className = "toast toast-" + (type || "info");
+    toast.innerHTML = "<span>" + escapeHtml(message) + '</span><button type="button" class="toast__close" aria-label="Dismiss">×</button>';
+    container.appendChild(toast);
+    toast.querySelector(".toast__close").addEventListener("click", function () { toast.remove(); });
+    setTimeout(function () { toast.remove(); }, 5000);
+  };
+
+  // JSON requests that fail clearly on flaky mobile networks: a timeout
+  // instead of an endless spinner, and a specific message when the session
+  // expired (the server answers with a login page instead of JSON).
+  function requestJSON(url, options) {
+    options = options || {};
+    var controller = window.AbortController ? new AbortController() : null;
+    var timer = controller ? window.setTimeout(function () { controller.abort(); }, options.timeout || 45000) : null;
+    var headers = { "X-CSRFToken": csrfToken() };
+    if (options.body !== undefined) headers["Content-Type"] = "application/json";
+    return fetch(url, {
+      method: options.method || "POST",
+      headers: headers,
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      credentials: "same-origin",
+      signal: controller ? controller.signal : undefined
+    }).then(function (response) {
+      var type = response.headers.get("Content-Type") || "";
+      if (response.redirected || type.indexOf("application/json") === -1) {
+        var expired = new Error("Your session has expired. Refresh the page and sign in again.");
+        expired.kind = "session";
+        throw expired;
+      }
+      return response.json().then(function (data) { return { ok: response.ok && data.ok !== false, status: response.status, data: data }; });
+    }).catch(function (error) {
+      if (error.kind === "session") throw error;
+      var failure = new Error(navigator.onLine === false
+        ? "You're offline. Reconnect and try again."
+        : error.name === "AbortError" ? "The server took too long to respond. Please try again." : "The connection failed. Please try again.");
+      failure.kind = "network";
+      throw failure;
+    }).finally(function () { if (timer) window.clearTimeout(timer); });
+  }
+
+  // Stops double-taps from posting a form twice, and blocks submits while
+  // offline instead of leaving the user on the browser's error page.
+  function initSubmitGuard() {
+    document.addEventListener("submit", function (event) {
+      var form = event.target;
+      if (event.defaultPrevented || form.method.toLowerCase() !== "post") return;
+      if (navigator.onLine === false) {
+        event.preventDefault();
+        window.showToast("You're offline. Your changes were not sent; reconnect and try again.", "warning");
+        return;
+      }
+      if (form.dataset.submitting === "true") { event.preventDefault(); return; }
+      form.dataset.submitting = "true";
+      // Disable after the browser has captured the clicked button's name/value.
+      window.setTimeout(function () {
+        form.querySelectorAll("button[type=submit], button:not([type])").forEach(function (button) {
+          button.disabled = true;
+          button.setAttribute("aria-busy", "true");
+        });
+      }, 0);
+    });
+    // Pages restored from the back/forward cache must be usable again.
+    window.addEventListener("pageshow", function (event) {
+      if (!event.persisted) return;
+      document.querySelectorAll("form[data-submitting]").forEach(function (form) {
+        delete form.dataset.submitting;
+        form.querySelectorAll("button[aria-busy]").forEach(function (button) {
+          button.disabled = false;
+          button.removeAttribute("aria-busy");
+        });
+      });
+    });
+  }
+
+  function initConnectivity() {
+    var banner = null;
+    function show() {
+      if (banner) return;
+      banner = document.createElement("div");
+      banner.className = "offline-banner";
+      banner.setAttribute("role", "status");
+      banner.textContent = "You're offline. You can keep reading this page; changes will need a connection.";
+      document.body.appendChild(banner);
+    }
+    function hide() {
+      if (!banner) return;
+      banner.remove();
+      banner = null;
+      window.showToast("You're back online.", "success");
+    }
+    window.addEventListener("offline", show);
+    window.addEventListener("online", hide);
+    if (navigator.onLine === false) show();
+  }
+
+  function initCharCounters() {
+    document.querySelectorAll("[data-char-count][maxlength]").forEach(function (field) {
+      var max = Number(field.getAttribute("maxlength"));
+      var counter = document.createElement("small");
+      counter.className = "char-count";
+      counter.setAttribute("aria-live", "polite");
+      field.insertAdjacentElement("afterend", counter);
+      function update() {
+        counter.textContent = field.value.length + " / " + max;
+        counter.classList.toggle("is-near-limit", field.value.length > max * 0.9);
+      }
+      field.addEventListener("input", update);
+      update();
+    });
+  }
+
+  // Announcement composer: say how many students the chosen module reaches.
+  function initReachHint() {
+    var select = document.querySelector("[data-reach-select]");
+    var hint = document.querySelector("[data-reach-hint]");
+    if (!select || !hint) return;
+    function update() {
+      var option = select.selectedOptions[0];
+      if (!option || !option.value) { hint.textContent = "Choose a module to see how many students it will reach."; return; }
+      var reach = Number(option.dataset.reach || 0);
+      hint.textContent = reach
+        ? "Will reach " + reach + " enrolled student" + (reach === 1 ? "" : "s") + "."
+        : "No students are enrolled yet; it will be waiting for them when they join.";
+    }
+    select.addEventListener("change", update);
+    update();
+  }
+
+  // Offline copies belong to one account: tell the worker who is signed in
+  // ("" when nobody is), which saved file to keep, and clear on log out.
+  function initServiceWorker() {
+    if (!("serviceWorker" in navigator)) return;
+    var meta = document.querySelector('meta[name="offline-owner"]');
+    var owner = meta ? meta.content : "";
+    function post(message) {
+      navigator.serviceWorker.ready.then(function (registration) {
+        if (registration.active) registration.active.postMessage(message);
+      });
+    }
+    document.addEventListener("click", function (event) {
+      if (event.target.closest("[data-logout]")) post({ type: "clear" });
+    });
+    window.addEventListener("load", function () {
+      navigator.serviceWorker.register("/sw.js").then(function () {
+        post({ type: "owner", owner: owner });
+        var file = document.querySelector("[data-offline-file]");
+        if (owner && file) {
+          post({ type: "keep-file", path: file.dataset.offlineFile });
+          var status = document.querySelector("[data-offline-status]");
+          if (status) status.hidden = false;
+        }
+      }).catch(function () { /* optional enhancement */ });
+    });
+  }
+
+  function storeSetting(key, value) {
+    try { window.localStorage.setItem(key, value); } catch (error) { /* storage unavailable */ }
+  }
+
+  // Sidebar: a slide-in drawer below 1024px, a collapsible rail above it.
+  function initSidebar() {
+    var sidebar = document.getElementById("app-sidebar");
+    if (!sidebar) return;
+    var root = document.documentElement;
+    var openButton = document.querySelector("[data-sidebar-open]");
+    var collapseButton = sidebar.querySelector("[data-sidebar-collapse]");
+    var collapseLabel = sidebar.querySelector("[data-collapse-label]");
+    var desktop = window.matchMedia("(min-width: 1024px)");
+
+    function setDrawer(open) {
+      document.body.classList.toggle("sidebar-open", open);
+      if (openButton) openButton.setAttribute("aria-expanded", open ? "true" : "false");
+      if (open) {
+        var first = sidebar.querySelector(".sidebar__link, .brand");
+        if (first) first.focus();
+      }
+    }
+
+    // Collapsed links show only icons, so give them a native tooltip.
+    function syncCollapsed() {
+      var collapsed = desktop.matches && root.getAttribute("data-sidebar") === "collapsed";
+      sidebar.querySelectorAll("[data-nav-label]").forEach(function (link) {
+        if (collapsed) link.setAttribute("title", link.dataset.navLabel);
+        else link.removeAttribute("title");
+      });
+      if (collapseButton) {
+        collapseButton.setAttribute("aria-expanded", collapsed ? "false" : "true");
+        collapseButton.setAttribute("title", collapsed ? "Expand sidebar" : "Collapse sidebar");
+      }
+      if (collapseLabel) collapseLabel.textContent = collapsed ? "Expand sidebar" : "Collapse sidebar";
+    }
+
+    if (openButton) openButton.addEventListener("click", function () { setDrawer(true); });
+    document.querySelectorAll("[data-sidebar-close]").forEach(function (button) {
+      button.addEventListener("click", function () { setDrawer(false); if (openButton) openButton.focus(); });
+    });
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape" && document.body.classList.contains("sidebar-open")) {
+        setDrawer(false);
+        if (openButton) openButton.focus();
+      }
+    });
+    if (collapseButton) {
+      collapseButton.addEventListener("click", function () {
+        var collapse = root.getAttribute("data-sidebar") !== "collapsed";
+        if (collapse) root.setAttribute("data-sidebar", "collapsed");
+        else root.removeAttribute("data-sidebar");
+        storeSetting("biblion-sidebar", collapse ? "collapsed" : "expanded");
+        syncCollapsed();
+      });
+    }
+    desktop.addEventListener("change", function () { setDrawer(false); syncCollapsed(); });
+    syncCollapsed();
+  }
+
+  function initToasts() {
+    document.querySelectorAll(".toast").forEach(function (toast) {
+      var close = toast.querySelector(".toast__close");
+      if (close) close.addEventListener("click", function () { toast.remove(); });
+      setTimeout(function () { toast.remove(); }, 6000);
+    });
+  }
+
+  function initConfirmModals() {
+    var backdrop = document.querySelector("[data-confirm-modal]");
+    if (!backdrop) return;
+    var title = backdrop.querySelector("[data-confirm-title]");
+    var body = backdrop.querySelector("[data-confirm-body]");
+    var accept = backdrop.querySelector("[data-confirm-accept]");
+    var pending = null;
+    document.querySelectorAll("form[data-confirm]").forEach(function (form) {
+      form.addEventListener("submit", function (event) {
+        if (form.dataset.confirmed === "true") return;
+        event.preventDefault(); pending = form;
+        title.textContent = form.dataset.confirmTitle || "Are you sure?";
+        body.textContent = form.dataset.confirm || "This action cannot be undone.";
+        backdrop.classList.add("open");
+      });
+    });
+    function close() { backdrop.classList.remove("open"); pending = null; }
+    backdrop.querySelectorAll("[data-confirm-cancel]").forEach(function (button) { button.addEventListener("click", close); });
+    backdrop.addEventListener("click", function (event) { if (event.target === backdrop) close(); });
+    accept.addEventListener("click", function () { if (pending) { pending.dataset.confirmed = "true"; pending.submit(); } close(); });
+  }
+
+  function initFileDrops() {
+    document.querySelectorAll(".form-file-drop").forEach(function (zone) {
+      var input = zone.querySelector('input[type="file"]');
+      var output = zone.querySelector("[data-filename]");
+      if (!input || !output) return;
+      function showName() { if (input.files && input.files[0]) { output.textContent = "Selected: " + input.files[0].name; output.hidden = false; } }
+      zone.addEventListener("click", function (event) { if (event.target.tagName !== "INPUT") input.click(); });
+      input.addEventListener("change", showName);
+      ["dragenter", "dragover"].forEach(function (name) { zone.addEventListener(name, function (event) { event.preventDefault(); zone.classList.add("is-dragover"); }); });
+      ["dragleave", "drop"].forEach(function (name) { zone.addEventListener(name, function (event) { event.preventDefault(); zone.classList.remove("is-dragover"); }); });
+      zone.addEventListener("drop", function (event) { if (event.dataTransfer.files.length) { input.files = event.dataTransfer.files; showName(); } });
+    });
+  }
+
+  // theme-init.js has already applied the saved theme before first paint.
+  function initTheme() {
+    var root = document.documentElement;
+    function apply(theme, persist) {
+      root.setAttribute("data-theme", theme);
+      var label = theme === "dark" ? "Switch to light theme" : "Switch to dark theme";
+      document.querySelectorAll("[data-theme-toggle]").forEach(function (button) {
+        button.setAttribute("aria-label", label);
+        button.setAttribute("title", label);
+      });
+      var meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute("content", theme === "dark" ? "#0d1b19" : "#0f766e");
+      if (persist) storeSetting("biblion-theme", theme);
+    }
+    apply(root.getAttribute("data-theme") === "dark" ? "dark" : "light", false);
+    document.querySelectorAll("[data-theme-toggle]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        apply(root.getAttribute("data-theme") === "dark" ? "light" : "dark", true);
+      });
+    });
+  }
+
+  function initPasswordToggles() {
+    document.querySelectorAll("[data-password-toggle]").forEach(function (button) {
+      var input = document.getElementById(button.getAttribute("aria-controls"));
+      if (!input) return;
+      button.addEventListener("click", function () {
+        var reveal = input.type === "password";
+        input.type = reveal ? "text" : "password";
+        button.setAttribute("aria-pressed", reveal ? "true" : "false");
+        button.setAttribute("aria-label", reveal ? "Hide password" : "Show password");
+      });
+    });
+  }
+
+  function initRegistrationForm() {
+    var form = document.querySelector("[data-registration-form]");
+    if (!form) return;
+    var identity = form.querySelector("#registration_number");
+    var department = form.querySelector("[data-registration-department]");
+    var hint = form.querySelector("[data-registration-hint]");
+    var groups = form.querySelectorAll("[data-role-fields]");
+    var programme = form.querySelector("#programme_id");
+    var level = form.querySelector("#nta_level_id");
+    var semester = form.querySelector("#semester_id");
+    var labels = {
+      student: "Student",
+      lecturer: "Lecturer · Head of Department approval required",
+      department_head: "Head of Department · protected activation",
+      admin: "Curriculum Administrator · protected activation"
+    };
+
+    function filterOptions(select, predicate) {
+      if (!select) return;
+      Array.from(select.options).forEach(function (option, index) {
+        var visible = index === 0 || predicate(option);
+        option.hidden = !visible;
+        option.disabled = !visible;
+      });
+      if (!select.value || (select.selectedOptions[0] && select.selectedOptions[0].disabled)) {
+        select.value = "";
+      }
+    }
+
+    function syncSemesters() {
+      if (!level || !semester) return;
+      filterOptions(semester, function (option) {
+        return option.dataset.levelId === level.value;
+      });
+    }
+
+    function syncLevels() {
+      if (!programme || !level) return;
+      filterOptions(level, function (option) {
+        return option.dataset.programmeId === programme.value;
+      });
+      syncSemesters();
+    }
+
+    function syncProgrammes() {
+      if (!department || !programme) return;
+      filterOptions(programme, function (option) {
+        return option.dataset.departmentId === department.value;
+      });
+      syncLevels();
+    }
+
+    function detectedRole() {
+      var value = (identity.value || "").replace(/\s/g, "");
+      if (/^2403\d{4,6}$/.test(value)) return "student";
+      if (/^1403\d{4,6}$/.test(value)) return "lecturer";
+      if (/^5000\d{4,6}$/.test(value)) return "department_head";
+      if (/^9000\d{4,6}$/.test(value)) return "admin";
+      return "";
+    }
+
+    function refreshRole() {
+      var role = detectedRole();
+      groups.forEach(function (group) {
+        var selected = group.dataset.roleFields === role;
+        group.hidden = !selected;
+        group.querySelectorAll("select,input,textarea").forEach(function (field) {
+          field.disabled = !selected;
+          field.required = selected && field.hasAttribute("data-role-required");
+        });
+      });
+      var departmentField = form.querySelector("[data-department-field]");
+      if (departmentField) departmentField.hidden = role === "admin";
+      department.required = role !== "admin";
+      department.disabled = role === "admin";
+      if (role === "student") syncProgrammes();
+      hint.textContent = role
+        ? "Account type detected: " + labels[role]
+        : "Enter an 8-10 digit ID: 2403 for students, 1403 for lecturers, 5000 for the Head of Department or 9000 for the Curriculum Administrator.";
+      hint.classList.toggle("is-detected", Boolean(role));
+    }
+
+    identity.addEventListener("input", refreshRole);
+    department.addEventListener("change", syncProgrammes);
+    programme.addEventListener("change", syncLevels);
+    level.addEventListener("change", syncSemesters);
+    refreshRole();
+  }
+
+  // Ctrl/Cmd+K: filter the user's pages, or send the text to role search.
+  function initCommandPalette() {
+    var root = document.querySelector("[data-palette]");
+    if (!root) return;
+    var form = root.querySelector("[data-palette-form]");
+    var input = root.querySelector("[data-palette-input]");
+    var empty = root.querySelector("[data-palette-empty]");
+    var searchRow = root.querySelector("[data-palette-search-row]");
+    var queryLabel = root.querySelector("[data-palette-query]");
+    var options = Array.prototype.slice.call(root.querySelectorAll("[data-palette-option]"));
+    var groups = Array.prototype.slice.call(root.querySelectorAll("[data-palette-group]"));
+    var visible = [];
+    var selected = -1;
+    var opener = null;
+
+    function select(index) {
+      options.forEach(function (option) { option.classList.remove("is-selected"); option.setAttribute("aria-selected", "false"); });
+      selected = visible.length ? (index + visible.length) % visible.length : -1;
+      if (selected < 0) { input.removeAttribute("aria-activedescendant"); return; }
+      var option = visible[selected];
+      option.classList.add("is-selected");
+      option.setAttribute("aria-selected", "true");
+      input.setAttribute("aria-activedescendant", option.id);
+      option.scrollIntoView({ block: "nearest" });
+    }
+
+    function filter() {
+      var term = input.value.trim().toLowerCase();
+      visible = [];
+      options.forEach(function (option) {
+        if (option.hasAttribute("data-palette-search")) return;
+        var match = !term || option.dataset.keywords.indexOf(term) !== -1;
+        option.parentElement.hidden = !match;
+        if (match) visible.push(option);
+      });
+      // Hide group headings with no visible entries.
+      groups.forEach(function (group) {
+        var next = group.nextElementSibling;
+        var any = false;
+        while (next && !next.hasAttribute("data-palette-group")) {
+          if (!next.hidden && !next.hasAttribute("data-palette-search-row")) any = true;
+          next = next.nextElementSibling;
+        }
+        group.hidden = !any;
+      });
+      if (searchRow) {
+        searchRow.hidden = !term;
+        if (queryLabel) queryLabel.textContent = input.value.trim();
+        if (term) visible.push(searchRow.querySelector("[data-palette-option]"));
+      }
+      if (empty) empty.hidden = visible.length > 0;
+      select(0);
+    }
+
+    function open() {
+      opener = document.activeElement;
+      root.hidden = false;
+      document.body.classList.add("has-overlay");
+      input.value = "";
+      filter();
+      window.setTimeout(function () { input.focus(); }, 0);
+    }
+    function close() {
+      root.hidden = true;
+      document.body.classList.remove("has-overlay");
+      if (opener && opener.focus) opener.focus();
+    }
+    function activate(option) {
+      if (!option) return;
+      if (option.hasAttribute("data-palette-search")) form.submit();
+      else window.location.href = option.getAttribute("href");
+    }
+
+    document.querySelectorAll("[data-open-palette]").forEach(function (button) {
+      button.addEventListener("click", open);
+    });
+    root.querySelectorAll("[data-palette-close]").forEach(function (button) {
+      button.addEventListener("click", close);
+    });
+    input.addEventListener("input", filter);
+    input.addEventListener("keydown", function (event) {
+      if (event.key === "ArrowDown") { event.preventDefault(); select(selected + 1); }
+      else if (event.key === "ArrowUp") { event.preventDefault(); select(selected - 1); }
+      else if (event.key === "Enter") { event.preventDefault(); activate(visible[selected]); }
+    });
+    root.addEventListener("mousemove", function (event) {
+      var option = event.target.closest("[data-palette-option]");
+      var index = visible.indexOf(option);
+      if (option && index !== -1 && index !== selected) select(index);
+    });
+    root.addEventListener("click", function (event) {
+      var option = event.target.closest("[data-palette-search]");
+      if (option) activate(option);
+    });
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      activate(visible[selected]);
+    });
+    document.addEventListener("keydown", function (event) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        if (root.hidden) open(); else close();
+      } else if (event.key === "Escape" && !root.hidden) {
+        close();
+      }
+    });
+  }
+
+  function filterSelectOptions(select, attribute, value) {
+    if (!select) return;
+    Array.from(select.options).forEach(function (option, index) {
+      if (index === 0) { option.hidden = false; option.disabled = false; return; }
+      var visible = String(option.dataset[attribute] || "") === String(value || "");
+      option.hidden = !visible;
+      option.disabled = !visible;
+    });
+    if (select.selectedOptions[0] && select.selectedOptions[0].disabled) select.value = "";
+  }
+
+  function initQuestionForm() {
+    var form = document.querySelector("[data-question-form]");
+    if (!form) return;
+    var module = form.querySelector("[data-question-module]");
+    var topic = form.querySelector("[data-question-topic]");
+    var lecturer = form.querySelector("[data-question-lecturer]");
+    function changed() {
+      filterSelectOptions(topic, "moduleId", module.value);
+      filterSelectOptions(lecturer, "moduleId", module.value);
+      topic.value = "";
+      lecturer.value = "";
+      var availableLecturers = Array.from(lecturer.options).filter(function (option, index) {
+        return index > 0 && !option.disabled;
+      });
+      if (availableLecturers.length === 1) lecturer.value = availableLecturers[0].value;
+    }
+    module.addEventListener("change", changed);
+    changed();
+  }
+
+  // Counts active reading time on a file for the student's own totals.
+  // Nothing is shown; idle and background time are not counted.
+  function initStudyTracker() {
+    var root = document.querySelector("[data-study-root]");
+    if (!root) return;
+    var token = null;
+    var done = false;
+    var lastActivity = Date.now();
+    ["pointerdown", "keydown", "scroll", "touchstart"].forEach(function (name) {
+      document.addEventListener(name, function () { lastActivity = Date.now(); }, { passive: true });
+    });
+    requestJSON(root.dataset.studyStartUrl, { timeout: 20000 }).then(function (result) {
+      if (result.ok) { token = result.data.token; done = !!result.data.qualified; }
+    }).catch(function () {});
+    window.setInterval(function () {
+      if (!token || done || navigator.onLine === false || document.hidden || !document.hasFocus() || Date.now() - lastActivity > 90000) return;
+      var endpoint = root.dataset.studyHeartbeatTemplate.replace("STUDY_TOKEN", encodeURIComponent(token));
+      requestJSON(endpoint, { timeout: 20000 })
+        .then(function (result) { if (result.ok) done = !!result.data.qualified; })
+        .catch(function () {});
+    }, 30000);
+  }
+
+  function initDeclarativeActions() {
+    document.querySelectorAll("[data-submit-on-change]").forEach(function (control) {
+      control.addEventListener("change", function () {
+        if (control.form) control.form.requestSubmit();
+      });
+    });
+  }
+
+  document.addEventListener("DOMContentLoaded", function () {
+    initTheme();
+    initSidebar();
+    initCommandPalette();
+    initPasswordToggles();
+    initSubmitGuard();
+    initConnectivity();
+    initCharCounters();
+    initReachHint();
+    initServiceWorker();
+    initToasts();
+    initConfirmModals();
+    initFileDrops();
+    initRegistrationForm();
+    initQuestionForm();
+    initStudyTracker();
+    initDeclarativeActions();
+  });
+})();

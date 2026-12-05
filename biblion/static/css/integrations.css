@@ -1,0 +1,10 @@
+/* Admin > Integrations. Reuses design tokens only. */
+.integration-form fieldset, .curriculum-admin-grid fieldset { border: 0; margin: 0 0 16px; padding: 0; min-width: 0; }
+.curriculum-admin-grid fieldset .form-check { align-items: flex-start; margin-top: 8px; }
+.curriculum-admin-grid fieldset .form-check span { display: grid; gap: 2px; }
+.curriculum-admin-grid fieldset small, .data-table code { color: var(--text-3); }
+.integration-secret { border-color: var(--warning-border); }
+.integration-secret__row { display: flex; gap: 8px; }
+.integration-secret__row .form-input { flex: 1; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.integration-url { word-break: break-all; }
+@media (max-width: 520px) { .integration-secret__row { flex-direction: column; } }

@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% import "partials/_charts.html" as charts %}
+{% block title %}Insights | {{ app_name }}{% endblock %}
+{% block content %}
+{% set i = insights %}
+<div class="container fade-in ax-page">
+  <header class="ax-head">
+    <div>
+      <span class="page-header__eyebrow">Insights · only you see this</span>
+      <h1>{{ module.code ~ ' ' if module.code }}{{ module.name }}</h1>
+    </div>
+    {% if modules|length > 1 %}
+    <form method="GET" class="ax-head__controls"><label class="sr-only" for="module_id">Module</label><select class="form-select" id="module_id" name="module_id" data-submit-on-change>{% for item in modules %}<option value="{{ item.id }}" {{ 'selected' if item.id == module.id }}>{{ item.code ~ ' ' if item.code }}{{ item.name }}</option>{% endfor %}</select><noscript><button class="btn btn-secondary btn-sm">Show</button></noscript></form>
+    {% endif %}
+  </header>
+
+  <section class="card card-pad ax-card" aria-labelledby="coverage-title">
+    <h2 id="coverage-title" class="sr-only">Coverage</h2>
+    {% if i.topics_total %}
+    <p class="ax-lead">You've opened {{ i.topics_opened }} of {{ i.topics_total }} topic{{ 's' if i.topics_total != 1 }} in this module.</p>
+    {% elif i.files_total %}
+    <p class="ax-lead">You've opened {{ i.files_opened }} of {{ i.files_total }} file{{ 's' if i.files_total != 1 }} in this module.</p>
+    {% else %}
+    <p class="ax-lead">Your lecturer has not added topics or files to this module yet.</p>
+    {% endif %}
+    {% if i.topics_total or i.files_total %}
+    <div class="ax-meters">
+      {% if i.topics_total %}{{ charts.meter('Topics opened', i.topics_opened, i.topics_total) }}{% endif %}
+      {% if i.files_total %}{{ charts.meter('Lecturer files opened', i.files_opened, i.files_total) }}{% endif %}
+    </div>
+    {% endif %}
+    {% if i.next_topic %}
+    <p class="ax-note">Next not opened: <a href="{{ url_for('student.module_resources', module_id=module.id, _anchor='topic-' ~ i.next_topic.id) }}">{{ i.next_topic.title }}</a></p>
+    {% endif %}
+  </section>
+
+  <section class="card ax-card" aria-label="Totals for this module">
+    <dl class="ax-figures">
+      <div><dt>Downloads</dt><dd>{{ i.downloads }}</dd></div>
+      <div><dt>Questions asked</dt><dd>{{ i.questions }}</dd></div>
+      <div><dt>Study time recorded</dt><dd>{{ i.minutes }}<small>min</small></dd></div>
+    </dl>
+  </section>
+
+  <div class="ax-grid">
+    <section class="card card-pad ax-card" aria-labelledby="activity-title">
+      <div class="ax-card__head"><h2 id="activity-title">Activity, last {{ i.days }} days</h2><p>{{ i.active_days }} day{{ 's' if i.active_days != 1 }} with activity</p></div>
+      {% if i.activity_total %}
+      {{ charts.columns(i.activity, 'Your actions per day in this module', 'action', caption='Files opened, topics studied, downloads and questions.') }}
+      {% else %}
+      <p class="ax-empty">No activity in this module in the last {{ i.days }} days.</p>
+      {% endif %}
+    </section>
+
+    <section class="card card-pad ax-card" aria-labelledby="topics-title">
+      <div class="ax-card__head"><h2 id="topics-title">Topics</h2>{% if i.topics_total %}<p>{{ i.topics_opened }} of {{ i.topics_total }} opened</p>{% endif %}</div>
+      {% if i.topic_rows %}
+      <ul class="ax-topics">
+        {% for row in i.topic_rows %}
+        <li class="{{ 'is-open' if row.opened }}"><span><span class="ax-topics__mark" aria-hidden="true"></span>{{ row.topic.title }}</span><span class="ax-topics__state">{% if row.opened %}{{ row.actions }} action{{ 's' if row.actions != 1 }}{% else %}Not opened{% endif %}</span></li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="ax-empty">No topics published for this module yet.</p>
+      {% endif %}
+    </section>
+  </div>
+
+  {% if announcements %}
+  <section class="card card-pad ax-card" aria-labelledby="updates-title">
+    <h2 id="updates-title">From your lecturer</h2>
+    {% for announcement in announcements %}<div class="announcement-mini"><strong>{{ announcement.title }}</strong><p>{{ announcement.body }}</p></div>{% endfor %}
+  </section>
+  {% endif %}
+</div>
+{% endblock %}
+{% block extra_scripts %}<script src="{{ asset_url('js/charts.js') }}" defer></script>{% endblock %}

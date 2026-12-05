@@ -1,0 +1,76 @@
+{# Shared building blocks for the HOD and Curriculum Administrator pages. #}
+{% import "partials/icons.html" as icons %}
+
+{% macro pagination(page, endpoint, args={}, label="items") -%}
+{% if page.total %}
+<nav class="gov-pagination" aria-label="Pages">
+  <span class="gov-pagination__summary">{{ (page.page - 1) * page.per_page + 1 }}–{{ (page.page - 1) * page.per_page + page.items|length }} of {{ page.total }} {{ label }}</span>
+  {% if page.pages > 1 %}
+  <div class="gov-pagination__links">
+    {% if page.has_prev %}<a class="btn btn-ghost btn-sm" data-gov-page href="{{ url_for(endpoint, page=page.prev_num, **args) }}" rel="prev">{{ icons.icon('arrow-left', size=14) }}<span class="gov-hide-sm">Previous</span></a>{% endif %}
+    {% for number in page.iter_pages(left_edge=1, right_edge=1, left_current=1, right_current=1) %}
+      {% if number %}<a class="gov-page-link{{ ' is-current' if number == page.page }}" data-gov-page href="{{ url_for(endpoint, page=number, **args) }}"{% if number == page.page %} aria-current="page"{% endif %}>{{ number }}</a>
+      {% else %}<span class="gov-page-gap">…</span>{% endif %}
+    {% endfor %}
+    {% if page.has_next %}<a class="btn btn-ghost btn-sm" data-gov-page href="{{ url_for(endpoint, page=page.next_num, **args) }}" rel="next"><span class="gov-hide-sm">Next</span>{{ icons.icon('arrow-right', size=14) }}</a>{% endif %}
+  </div>
+  {% endif %}
+</nav>
+{% endif %}
+{%- endmacro %}
+
+{# Status tabs: (value, label) pairs; counts maps value -> number. #}
+{% macro status_tabs(endpoint, current, tabs, counts={}, args={}) -%}
+<nav class="gov-tabs" aria-label="Filter by status">
+  {% for value, label in tabs %}
+  {% set count = counts.values()|sum if value == 'all' else counts.get(value, 0) %}
+  <a class="gov-tab{{ ' is-active' if value == current }}" data-gov-page href="{{ url_for(endpoint, status=value, **args) }}"{% if value == current %} aria-current="true"{% endif %}>{{ label }} <span class="gov-tab__count">{{ count }}</span></a>
+  {% endfor %}
+</nav>
+{%- endmacro %}
+
+{% macro search_field(value, placeholder, name="q") -%}
+<label class="gov-search">
+  {{ icons.icon('search', size=16) }}
+  <span class="sr-only">Search</span>
+  <input class="form-input" type="search" name="{{ name }}" value="{{ value or '' }}" placeholder="{{ placeholder }}" autocomplete="off" data-gov-search maxlength="100">
+</label>
+{%- endmacro %}
+
+{% macro action_label(action) -%}
+{%- set parts = action.split('.') -%}
+{{ parts[0]|replace('_', ' ')|capitalize }}{% if parts|length > 1 %} · {{ parts[1:]|join(' ')|replace('_', ' ') }}{% endif %}
+{%- endmacro %}
+
+{% macro action_tone(action) -%}
+{%- if action.endswith(('rejected', 'deactivated', 'archived', 'undone', 'deleted', 'failed', 'stopped')) -%}danger
+{%- elif action.endswith(('approved', 'published', 'created', 'reactivated', 'set_current')) -%}success
+{%- else -%}neutral{%- endif -%}
+{%- endmacro %}
+
+{% macro activity_list(rows, show_department=False) -%}
+<ul class="gov-activity">
+  {% for row in rows %}
+  <li class="gov-activity__item">
+    <span class="gov-dot gov-dot--{{ action_tone(row.action) }}" aria-hidden="true"></span>
+    <div>
+      <strong>{{ action_label(row.action) }}</strong>
+      <span>{{ row.target_label or row.target_type }}</span>
+      <small>{{ row.actor.full_name if row.actor else 'System' }} · <time datetime="{{ row.created_at.isoformat() }}">{{ row.created_at.strftime('%d %b %Y, %H:%M') }}</time>{% if show_department and row.department %} · {{ row.department.name }}{% endif %}</small>
+    </div>
+  </li>
+  {% else %}
+  <li class="gov-empty-line">No activity yet.</li>
+  {% endfor %}
+</ul>
+{%- endmacro %}
+
+{% macro empty(icon, title, text="") -%}
+<div class="empty-state empty-state--compact">
+  <span class="empty-state__icon">{{ icons.icon(icon, size=22) }}</span>
+  <h3>{{ title }}</h3>
+  {% if text %}<p>{{ text }}</p>{% endif %}
+</div>
+{%- endmacro %}
+
+{% macro csrf() -%}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{%- endmacro %}

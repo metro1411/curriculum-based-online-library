@@ -3,7 +3,7 @@
 import pytest
 
 from conftest import db
-from models import (
+from biblion.models import (
     AcademicQuestion, AuditLog, LearningEvent, LecturerAssignment, LecturerRequest, Notification, User,
 )
 
@@ -54,7 +54,7 @@ def test_hod_approval_activates_lecturer(app, approved_lecturer, seeded):
 
 
 def test_hod_manages_modules_and_academic_years(app, hod, seeded):
-    from models import AcademicYear, Module
+    from biblion.models import AcademicYear, Module
 
     with app.app_context():
         programme_id, level_id, semester_id = seeded["programme_id"], seeded["level_id"], seeded["semester_id"]

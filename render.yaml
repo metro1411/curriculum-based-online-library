@@ -1,11 +1,17 @@
+# Render Blueprint for Biblion. Matches the live free web service; secrets are
+# entered in the Render dashboard (sync: false) and never committed.
 services:
   - type: web
-    name: smart-dit-learning-hub
+    name: curriculum-based-online-library
     runtime: python
     plan: free
+    region: oregon
     buildCommand: pip install -r requirements.txt
+    # Other Gunicorn settings (timeouts, logging) come from gunicorn.conf.py.
     startCommand: gunicorn --workers 1 --threads 4 --bind 0.0.0.0:$PORT wsgi:app
+    # Liveness only: answers 200 even while the database reconnects.
     healthCheckPath: /health
+    autoDeploy: true
     envVars:
       - key: PYTHON_VERSION
         value: 3.13.5
@@ -17,6 +23,9 @@ services:
         value: "1"
       - key: SECRET_KEY
         generateValue: true
+      - key: PUBLIC_BASE_URL
+        value: https://curriculum-based-online-library.onrender.com
+      # Supabase: Session pooler connection string, project URL and secret key.
       - key: DATABASE_URL
         sync: false
       - key: SUPABASE_URL
@@ -25,13 +34,27 @@ services:
         sync: false
       - key: SUPABASE_STORAGE_BUCKET
         value: resources
+      # Seeded demo passwords (12+ characters) and account activation codes (16+).
       - key: INITIAL_STUDENT_PASSWORD
         sync: false
       - key: INITIAL_LECTURER_PASSWORD
         sync: false
       - key: HOD_ACTIVATION_CODE
         sync: false
+      - key: ADMIN_ACTIVATION_CODE
+        sync: false
       - key: GEMINI_API_KEY
         sync: false
       - key: GEMINI_ENABLE_WEB_GROUNDING
         value: "1"
+      # Optional: the institution Biblion serves. Empty keeps the DIT sample.
+      - key: INSTITUTION_NAME
+        sync: false
+      - key: INSTITUTION_SHORT_NAME
+        sync: false
+      - key: INSTITUTION_COUNTRY
+        sync: false
+      - key: INSTITUTION_REGULATOR
+        sync: false
+      - key: INSTITUTION_LEVEL_NAME
+        sync: false

@@ -1,0 +1,232 @@
+{% extends "base.html" %}
+{% import "partials/icons.html" as icons %}
+
+{% macro module_label(m) -%}{{ m.code ~ ' · ' if m.code }}{{ m.name }}{%- endmacro %}
+
+{% macro message_actions() -%}
+<div class="ai-msg__actions">
+  <button type="button" class="ai-icon-btn" data-copy-answer title="Copy answer" aria-label="Copy answer">{{ icons.icon('copy', size=15) }}<span>Copy</span></button>
+  <button type="button" class="ai-icon-btn" data-read-aloud title="Read aloud" aria-label="Read aloud" aria-pressed="false" hidden>{{ icons.icon('volume', size=15) }}<span data-read-label>Read aloud</span></button>
+  <button type="button" class="ai-icon-btn" data-regenerate title="Regenerate" aria-label="Regenerate answer">{{ icons.icon('refresh', size=15) }}<span>Regenerate</span></button>
+  <span class="ai-msg__divider" aria-hidden="true"></span>
+  <button type="button" class="ai-icon-btn" data-rating="5" title="Helpful" aria-label="Helpful">{{ icons.icon('thumbs-up', size=15) }}</button>
+  <button type="button" class="ai-icon-btn ai-icon-btn--down" data-rating="2" title="Not helpful" aria-label="Not helpful">{{ icons.icon('thumbs-up', size=15) }}</button>
+  <button type="button" class="ai-icon-btn" data-report-toggle title="Report a mistake" aria-label="Report a mistake">{{ icons.icon('flag', size=15) }}</button>
+  <span class="ai-msg__status" data-feedback-status aria-live="polite"></span>
+</div>
+<div class="ai-report" data-feedback-report hidden>
+  <label class="sr-only">What is wrong with this answer?</label>
+  <textarea class="form-textarea" data-feedback-note rows="2" maxlength="1000" placeholder="What is wrong? (fact, calculation, citation…)"></textarea>
+  <div class="ai-report__actions"><button type="button" class="btn btn-ghost btn-sm" data-report-cancel>Cancel</button><button type="button" class="btn btn-primary btn-sm" data-report-submit>Send report</button></div>
+</div>
+{%- endmacro %}
+
+{% macro source_cards(msg) -%}
+{% if msg.sources or msg.prospectus_sources or msg.web_sources or msg.curriculum_sources %}
+<div class="ai-sources" data-sources>
+  <p class="ai-sources__title">Sources</p>
+  <div class="ai-sources__list">
+    {% for s in msg.sources %}
+    <a class="ai-source ai-source--resource" href="{{ s.url }}" target="_blank" rel="noopener">{{ icons.icon('file-text', size=15) }}<span><strong>{{ s.title }}</strong><small>Lecturer resource{{ ' · ' ~ s.type if s.type }}</small></span></a>
+    {% endfor %}
+    {% for s in msg.curriculum_sources %}
+    <span class="ai-source ai-source--curriculum">{{ icons.icon('layers', size=15) }}<span><strong>{{ (s.code ~ ' · ') if s.code }}{{ s.title }}</strong><small>Module record</small></span></span>
+    {% endfor %}
+    {% for s in msg.prospectus_sources %}
+    <span class="ai-source ai-source--prospectus">{{ icons.icon('book-open', size=15) }}<span><strong>{{ s.title }}</strong><small>{{ institution.short_name }} prospectus</small></span></span>
+    {% endfor %}
+    {% for s in msg.web_sources %}
+    <a class="ai-source ai-source--web" href="{{ s.url }}" target="_blank" rel="noopener noreferrer">{{ icons.icon('external-link', size=15) }}<span><strong>{{ s.title }}</strong><small>Web · supplementary</small></span></a>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+{%- endmacro %}
+
+{% block title %}{{ ai_name }} | {{ app_name }}{% endblock %}
+{% block main_class %}page-main--flush ai-page-main{% endblock %}
+{% block content %}
+{% set is_lecturer = audience == 'lecturer' %}
+<div class="ai-space" data-ai-root
+     data-audience="{{ audience }}"
+     data-available="{{ 'true' if ai_available else 'false' }}"
+     data-ask-url="{{ url_for('ai.ask') }}"
+     data-regenerate-url="{{ url_for('ai.regenerate') }}"
+     data-stream-url="{{ url_for('ai.stream') }}"
+     data-feedback-url="{{ url_for('ai.feedback') }}"
+     data-rename-url="{{ url_for('ai.rename_conversation', conversation_id=0) }}"
+     data-delete-url="{{ url_for('ai.delete_conversation', conversation_id=0) }}"
+     data-base-url="{{ url_for('ai.assistant') }}"
+     data-conversation-id="{{ active_conversation.id if active_conversation else '' }}"
+     data-resource-id="{{ selected_resource.id if selected_resource else '' }}"
+     data-selected-mode="{{ selected_mode }}">
+
+  <aside class="ai-history" id="ai-history" data-ai-history aria-label="Conversations">
+    <div class="ai-history__head">
+      <a href="{{ url_for('ai.assistant') }}" class="btn btn-primary btn-sm ai-history__new">{{ icons.icon('plus', size=15) }} New chat</a>
+      <button type="button" class="btn btn-ghost btn-sm btn-icon ai-history__close" data-history-close aria-label="Close conversations">{{ icons.icon('x', size=16) }}</button>
+    </div>
+    <label class="ai-history__search"><span class="sr-only">Search conversations</span>{{ icons.icon('search', size=14) }}<input type="search" placeholder="Search chats" data-conversation-search autocomplete="off"></label>
+    <div class="ai-history__list" data-conversation-list>
+      <p class="ai-history__empty" data-conversation-empty {{ 'hidden' if conversations }}>No conversations yet.</p>
+      <p class="ai-history__empty" data-search-empty hidden>No matching chats.</p>
+      {% for conv in conversations %}
+      <div class="ai-conv{{ ' is-active' if active_conversation and active_conversation.id == conv.id }}" data-conversation-row data-conversation-id="{{ conv.id }}" data-conversation-title="{{ conv.title|lower }}">
+        <a class="ai-conv__link" href="{{ url_for('ai.assistant', conversation_id=conv.id) }}"{% if active_conversation and active_conversation.id == conv.id %} aria-current="page"{% endif %}>
+          <span class="ai-conv__title" data-conversation-label>{{ conv.title }}</span>
+          <small class="ai-conv__meta">{{ (conv.module.code or conv.module.name) ~ ' · ' if conv.module }}{{ conv.updated_at.strftime('%d %b') }}</small>
+        </a>
+        <span class="ai-conv__actions">
+          <button type="button" class="ai-icon-btn" data-rename-conversation="{{ conv.id }}" aria-label="Rename conversation">{{ icons.icon('edit', size=14) }}</button>
+          <button type="button" class="ai-icon-btn ai-icon-btn--danger" data-delete-conversation="{{ conv.id }}" aria-label="Delete conversation">{{ icons.icon('trash', size=14) }}</button>
+        </span>
+      </div>
+      {% endfor %}
+    </div>
+  </aside>
+  <button type="button" class="ai-history-scrim" data-history-close tabindex="-1" aria-label="Close conversations"></button>
+
+  <section class="ai-main">
+    <header class="ai-topbar">
+      <button type="button" class="btn btn-ghost btn-sm btn-icon ai-topbar__history" data-history-open aria-controls="ai-history" aria-expanded="false" aria-label="Show conversations">{{ icons.icon('panel-left', size=18) }}</button>
+      <div class="ai-topbar__title">
+        <h1 data-chat-title>{{ active_conversation.title if active_conversation else ai_name }}</h1>
+        <p class="ai-topbar__context">
+          {% if is_lecturer %}
+            {% if curriculum.modules %}Teaching {{ curriculum.modules|length }} module{{ '' if curriculum.modules|length == 1 else 's' }}{% if curriculum.department %} · {{ curriculum.department }}{% endif %}{% else %}No approved teaching modules yet{% endif %}
+          {% elif curriculum.programme %}{{ curriculum.programme }} · {{ curriculum.level or 'Level not set' }} · {{ curriculum.semester or 'Semester not set' }}
+          {% else %}Programme not set: answers can't be matched to your curriculum{% endif %}
+        </p>
+      </div>
+      {% if ai_available %}
+      <div class="ai-topbar__controls">
+        <label class="ai-select"><span>{{ 'Module' }}</span>
+          <select class="form-select" data-module-select {{ 'disabled' if not ai_available }}>
+            <option value="">{{ 'No module (general)' if is_lecturer else 'All my modules' }}</option>
+            {% for m in modules %}<option value="{{ m.id }}" {{ 'selected' if selected_module and selected_module.id == m.id }}>{{ module_label(m) }}</option>{% endfor %}
+          </select>
+        </label>
+        <label class="ai-select ai-select--style"><span>Style</span>
+          <select class="form-select" data-response-style {{ 'disabled' if not ai_available }}>
+            {% for key, label in [('guided', 'Guided'), ('simple', 'Simple'), ('detailed', 'In depth'), ('exam', 'Exam focus')] %}<option value="{{ key }}" {{ 'selected' if response_style == key }}>{{ label }}</option>{% endfor %}
+          </select>
+        </label>
+      </div>
+      {% endif %}
+    </header>
+
+    {% if ai_available %}
+    <div class="ai-modes" role="radiogroup" aria-label="Answer type">
+      {% for key, label in modes.items() if key != 'ask_resource' or selected_resource %}
+      <button type="button" class="ai-mode{{ ' is-active' if key == selected_mode }}" role="radio" aria-checked="{{ 'true' if key == selected_mode else 'false' }}" data-mode-pill="{{ key }}">{{ label }}</button>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    {% if selected_resource %}
+    <div class="ai-focus">{{ icons.icon('file-text', size=14) }}<span>Using <strong>{{ selected_resource.title }}</strong></span><a href="{{ url_for('ai.assistant', module_id=selected_module.id if selected_module else None) }}" aria-label="Stop using this resource">{{ icons.icon('x', size=14) }}</a></div>
+    {% endif %}
+
+    <div class="ai-thread" data-chat-window aria-live="polite">
+      <div class="ai-thread__inner" data-chat-inner>
+        {% if not chat_messages %}
+          {% if ai_available %}
+          <div class="ai-empty" data-ai-empty-state>
+            <h2>Ask about a module</h2>
+            <p>
+              {% if is_lecturer %}
+                {% if modules %}Answers are grounded in the modules you teach and the {{ institution.short_name }} prospectus.{% else %}You have no approved modules yet, so answers are general. Claim a module in Module workspace.{% endif %}
+              {% else %}Answers use your lecturers' files first, then the {{ institution.short_name }} prospectus.{% endif %}
+            </p>
+            <div class="ai-empty__actions">
+              {% for p in example_prompts %}
+              {% if p.prefill %}
+              <button type="button" class="ai-action" data-prefill="{{ p.prefill }}" data-suggest-mode="{{ p.mode }}">{{ p.title }}</button>
+              {% else %}
+              <button type="button" class="ai-action" data-suggest="{{ p.text }}" data-suggest-mode="{{ p.mode }}" title="{{ p.text }}">{{ p.title }}</button>
+              {% endif %}
+              {% endfor %}
+            </div>
+          </div>
+          {% else %}
+          <div class="ai-empty ai-empty--offline">
+            <span class="ai-empty__mark">{{ icons.icon('wifi-off', size=24) }}</span>
+            <h2>{{ ai_name }} is offline</h2>
+            <p>It isn't connected on this server yet. An administrator needs to add a Gemini API key.</p>
+          </div>
+          {% endif %}
+        {% endif %}
+        {% for msg in chat_messages %}
+          {% if msg.role == 'user' %}
+          <div class="ai-msg ai-msg--user"><div class="ai-msg__bubble">{{ msg.content }}</div></div>
+          {% else %}
+          <article class="ai-msg ai-msg--assistant" data-assistant-turn data-message-id="{{ msg.id }}">
+            <span class="ai-msg__avatar" aria-hidden="true">{{ icons.icon('message', size=15) }}</span>
+            <div class="ai-msg__body">
+              <div class="ai-msg__content chat-bubble--assistant">{{ msg.content_html|safe }}</div>
+              {% if msg.context_label %}<div class="ai-msg__meta"><span class="context-label context-label--{{ msg.context_label }}" data-context-label>{{ msg.context_label_text }}</span></div>{% endif %}
+              {{ source_cards(msg) }}
+              {% if ai_available %}{{ message_actions() }}{% endif %}
+            </div>
+          </article>
+          {% endif %}
+        {% endfor %}
+      </div>
+    </div>
+
+    {% if ai_available %}
+    <div class="ai-dock">
+      <div class="ai-followups" data-followups hidden><div data-followup-list></div></div>
+      <form class="ai-composer" data-chat-form>
+        <div class="ai-composer__attachment" data-chat-attachment hidden>{{ icons.icon('paperclip', size=14) }}<span data-chat-attachment-name></span><button type="button" data-chat-attachment-clear aria-label="Remove attachment">{{ icons.icon('x', size=13) }}</button></div>
+        <label class="sr-only" for="ai-input">Message {{ ai_name }}</label>
+        <textarea id="ai-input" class="ai-composer__input" data-chat-input rows="1" maxlength="4000" placeholder="{{ 'Ask for a lesson plan, objectives or a test…' if is_lecturer else 'Ask anything about your modules…' }}"></textarea>
+        <input type="file" data-chat-attach accept="image/png,image/jpeg,image/webp,application/pdf" hidden>
+        <input type="file" data-camera-input accept="image/*" capture="environment" hidden>
+        <div class="ai-recorder" data-recorder hidden>
+          <span class="ai-recorder__dot" aria-hidden="true"></span>
+          <span class="ai-recorder__time" data-recorder-time aria-live="off">0:00</span>
+          <span class="ai-recorder__label">Recording your question</span>
+          <button type="button" class="btn btn-ghost btn-sm" data-recorder-cancel>Cancel</button>
+          <button type="button" class="btn btn-primary btn-sm" data-recorder-send>Send</button>
+        </div>
+        <div class="ai-composer__bar">
+          <button type="button" class="ai-icon-btn" data-chat-attach-button aria-label="Attach an image or PDF" title="Attach an image or PDF (max 8 MB)">{{ icons.icon('paperclip', size=17) }}</button>
+          <button type="button" class="ai-icon-btn" data-camera-open aria-label="Take a photo" title="Take a photo">{{ icons.icon('camera', size=17) }}</button>
+          <button type="button" class="ai-icon-btn" data-dictate aria-label="Dictate" aria-pressed="false" title="Dictate into the message box" hidden>{{ icons.icon('mic', size=17) }}</button>
+          <button type="button" class="ai-icon-btn" data-voice-question aria-label="Ask by voice" title="Ask by voice (English or Swahili)" hidden>{{ icons.icon('waveform', size=17) }}</button>
+          <span class="ai-composer__hint">Enter to send · Shift + Enter for a new line</span>
+          <button type="submit" class="btn btn-primary btn-icon ai-composer__send" data-chat-send aria-label="Send">
+            <span class="ai-composer__send-icon">{{ icons.icon('send', size=17) }}</span>
+            <span class="ai-composer__stop-icon" aria-hidden="true"></span>
+          </button>
+        </div>
+      </form>
+      <p class="ai-disclosure">{{ ai_name }} can make mistakes. Check important details with your {{ 'department' if is_lecturer else 'lecturer' }}. Questions go to Google Gemini; photos, files and voice recordings are not stored.</p>
+    </div>
+    {% else %}
+    {% if chat_messages %}<div class="ai-dock"><p class="ai-offline-note">{{ icons.icon('alert-circle', size=15) }} {{ ai_name }} is offline. Past conversations stay readable.</p></div>{% endif %}
+    {% endif %}
+  </section>
+
+  <div class="ai-camera" data-camera role="dialog" aria-modal="true" aria-label="Take a photo" hidden>
+    <video class="ai-camera__video" data-camera-video playsinline muted></video>
+    <p class="ai-camera__message" data-camera-message hidden></p>
+    <div class="ai-camera__bar">
+      <button type="button" class="btn btn-ghost btn-sm ai-camera__btn" data-camera-close>Cancel</button>
+      <button type="button" class="ai-camera__shutter" data-camera-capture aria-label="Take photo"></button>
+      <button type="button" class="btn btn-ghost btn-sm btn-icon ai-camera__btn" data-camera-switch aria-label="Switch camera" hidden>{{ icons.icon('switch-camera', size=18) }}</button>
+      <button type="button" class="btn btn-ghost btn-sm ai-camera__btn" data-camera-file hidden>Choose a photo</button>
+    </div>
+  </div>
+
+  <template data-tpl-actions>{{ message_actions() }}</template>
+  <template data-tpl-avatar>{{ icons.icon('message', size=15) }}</template>
+  <template data-tpl-icon-resource>{{ icons.icon('file-text', size=15) }}</template>
+  <template data-tpl-icon-curriculum>{{ icons.icon('layers', size=15) }}</template>
+  <template data-tpl-icon-prospectus>{{ icons.icon('book-open', size=15) }}</template>
+  <template data-tpl-icon-web>{{ icons.icon('external-link', size=15) }}</template>
+  <template data-tpl-conv-actions><span class="ai-conv__actions"><button type="button" class="ai-icon-btn" data-rename-conversation aria-label="Rename conversation">{{ icons.icon('edit', size=14) }}</button><button type="button" class="ai-icon-btn ai-icon-btn--danger" data-delete-conversation aria-label="Delete conversation">{{ icons.icon('trash', size=14) }}</button></span></template>
+</div>
+{% endblock %}
+{% block extra_scripts %}<script src="{{ asset_url('js/ai.js') }}" defer></script>{% endblock %}

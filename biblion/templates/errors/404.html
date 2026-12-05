@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% import "partials/icons.html" as icons %}
+{% block title %}Page not found | {{ app_name }}{% endblock %}
+{% block content %}
+<div class="container">
+  <div class="status-page">
+    <span class="status-page__icon">{{ icons.icon('search', size=32) }}</span>
+    <h1>Page not found</h1>
+    <p>The link may be old, or the item was removed or archived.</p>
+    <a href="{{ url_for('main.landing') }}" class="btn btn-primary mt-4">{{ 'Go to your workspace' if current_user.is_authenticated else 'Go to the home page' }}</a>
+  </div>
+</div>
+{% endblock %}

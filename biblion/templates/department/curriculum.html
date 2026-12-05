@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{% import "partials/icons.html" as icons %}
+{% import "department/_macros.html" as gov %}
+{% block title %}Curriculum | {{ app_name }}{% endblock %}
+{% block content %}
+{% set level_name = institution.level_name %}
+<div class="container fade-in gov-page">
+  <header class="page-header page-header--split">
+    <div>
+      <span class="page-header__eyebrow">{{ department.name }}</span>
+      <h1>Curriculum</h1>
+      <p>{{ summary.live }} live modules{% if live %} from {{ live.label }}{% endif %}. The next prospectus upload by the Curriculum Administrator replaces live modules.</p>
+    </div>
+    <div class="hero-actions">
+      <a class="btn btn-primary" href="{{ url_for('department.curriculum', add=1) }}#add-module" data-gov-open="add-module">{{ icons.icon('plus', size=16) }} Add module</a>
+      <a class="btn btn-secondary" href="#academic-years" data-gov-open="academic-years">Academic years</a>
+    </div>
+  </header>
+
+  <details class="card gov-panel" id="add-module"{% if open_form == 'module' %} open{% endif %}>
+    <summary class="gov-panel__summary">{{ icons.icon('plus', size=16) }} Add a module <small>Codes must be unique within a programme and academic year.</small></summary>
+    <form method="POST" action="{{ url_for('department.curriculum') }}" class="gov-panel__body" data-gov-cascade>
+      {{ gov.csrf() }}<input type="hidden" name="action" value="module">
+      <div class="form-grid form-grid--three">
+        <div class="form-group"><label class="form-label" for="academic_year_id">Academic year</label>
+          <select class="form-select" id="academic_year_id" name="academic_year_id" required><option value="">Select year</option>{% for year in academic_years if year.status == 'active' %}<option value="{{ year.id }}"{{ ' selected' if year.id == form.get('academic_year_id') }}>{{ year.label }}{{ ' · current' if year.is_current }}</option>{% endfor %}</select></div>
+        <div class="form-group"><label class="form-label" for="programme_id">Programme</label>
+          <select class="form-select" id="programme_id" name="programme_id" data-gov-programme required><option value="">Select programme</option>{% for programme in programmes %}<option value="{{ programme.id }}"{{ ' selected' if programme.id == form.get('programme_id') }}>{{ programme.name }}</option>{% endfor %}</select></div>
+        <div class="form-group"><label class="form-label" for="module-type">Module type</label>
+          <select class="form-select" id="module-type" name="module_type" required><option value="">Select type</option>{% for key, label in module_types %}<option value="{{ key }}"{{ ' selected' if key == form.get('module_type') }}>{{ label }}</option>{% endfor %}</select></div>
+        <div class="form-group"><label class="form-label" for="nta_level_id">{{ level_name }}</label>
+          <select class="form-select" id="nta_level_id" name="nta_level_id" data-gov-level required><option value="">Select level</option>{% for programme in programmes %}{% for level in programme.nta_levels %}<option value="{{ level.id }}" data-programme-id="{{ programme.id }}"{{ ' selected' if level.id == form.get('nta_level_id') }}>{{ level_name }} {{ level.level_number }}</option>{% endfor %}{% endfor %}</select></div>
+        <div class="form-group"><label class="form-label" for="semester_id">Semester</label>
+          <select class="form-select" id="semester_id" name="semester_id" data-gov-semester required><option value="">Select semester</option>{% for programme in programmes %}{% for level in programme.nta_levels %}{% for semester in level.semesters %}<option value="{{ semester.id }}" data-level-id="{{ level.id }}"{{ ' selected' if semester.id == form.get('semester_id') }}>{{ semester.label }}</option>{% endfor %}{% endfor %}{% endfor %}</select></div>
+        <div class="form-group"><label class="form-label" for="module-code">Module code</label>
+          <input class="form-input" id="module-code" name="code" maxlength="30" value="{{ form.get('code', '') }}" placeholder="e.g. ABC 05101" required autocapitalize="characters"></div>
+      </div>
+      <div class="form-group"><label class="form-label" for="module-name">Module name</label>
+        <input class="form-input" id="module-name" name="name" maxlength="200" value="{{ form.get('name', '') }}" required></div>
+      <div class="form-grid form-grid--two">
+        <div class="form-group"><label class="form-label" for="cohort-label">Class or cohort <span class="gov-muted">(optional)</span></label>
+          <input class="form-input" id="cohort-label" name="cohort_label" maxlength="80" value="{{ form.get('cohort_label', '') }}"></div>
+        <div class="form-group"><label class="form-label" for="module-description">Short description <span class="gov-muted">(optional)</span></label>
+          <input class="form-input" id="module-description" name="description" maxlength="500" value="{{ form.get('description', '') }}"></div>
+      </div>
+      <button class="btn btn-primary">Publish module</button>
+    </form>
+  </details>
+
+  <details class="card gov-panel" id="academic-years"{% if open_form == 'year' %} open{% endif %}>
+    <summary class="gov-panel__summary">{{ icons.icon('clock', size=16) }} Academic years <small>{% for year in academic_years if year.is_current %}Current: {{ year.label }}{% else %}No current year{% endfor %}</small></summary>
+    <div class="gov-panel__body gov-years">
+      <ul class="gov-year-list">
+        {% for year in academic_years %}
+        <li><strong>{{ year.label }}</strong>
+          {% if year.is_current %}<span class="badge badge-teal">Current</span>
+          {% else %}<form method="POST" action="{{ url_for('department.set_current_year', year_id=year.id) }}">{{ gov.csrf() }}<button class="btn btn-ghost btn-sm">Make current</button></form>{% endif %}
+        </li>
+        {% else %}<li class="gov-empty-line">No academic years yet.</li>{% endfor %}
+      </ul>
+      <form method="POST" action="{{ url_for('department.curriculum') }}" class="gov-inline-form">
+        {{ gov.csrf() }}<input type="hidden" name="action" value="academic_year">
+        <div class="form-group"><label class="form-label" for="year-label">New academic year</label>
+          <input class="form-input" id="year-label" name="label" pattern="\d{4}/\d{4}" placeholder="2026/2027" value="{{ form.get('year_label', '') }}" required></div>
+        <label class="form-check"><input type="checkbox" name="is_current"> Make current</label>
+        <button class="btn btn-secondary btn-sm">Add year</button>
+      </form>
+    </div>
+  </details>
+
+  <form method="GET" action="{{ url_for('department.curriculum') }}" class="card gov-filters" data-gov-filter role="search" aria-label="Filter modules">
+    {{ gov.search_field(filters.q, "Search code or name") }}
+    <select class="form-select" name="programme" aria-label="Programme"><option value="">All programmes</option>{% for programme in programmes %}<option value="{{ programme.id }}"{{ ' selected' if programme.id == filters.programme }}>{{ programme.name }}</option>{% endfor %}</select>
+    <select class="form-select" name="level" aria-label="{{ level_name }}"><option value="">All levels</option>{% for number in levels %}<option value="{{ number }}"{{ ' selected' if number == filters.level }}>{{ level_name }} {{ number }}</option>{% endfor %}</select>
+    <select class="form-select" name="semester" aria-label="Semester"><option value="">Both semesters</option>{% for number in (1, 2) %}<option value="{{ number }}"{{ ' selected' if number == filters.semester }}>Semester {{ number }}</option>{% endfor %}</select>
+    <select class="form-select" name="type" aria-label="Module type"><option value="">All types</option>{% for key, label in module_types %}<option value="{{ key }}"{{ ' selected' if key == filters.type }}>{{ label|replace(' Module', '') }}</option>{% endfor %}</select>
+    <select class="form-select" name="status" aria-label="Status">{% for value, label in [('live', 'Live and draft'), ('published', 'Published'), ('draft', 'Draft'), ('archived', 'Archived'), ('all', 'Any status')] %}<option value="{{ value }}"{{ ' selected' if value == filters.status }}>{{ label }}</option>{% endfor %}</select>
+    {% if academic_years|length > 1 %}<select class="form-select" name="year" aria-label="Academic year"><option value="">All years</option>{% for year in academic_years %}<option value="{{ year.id }}"{{ ' selected' if year.id == filters.year }}>{{ year.label }}</option>{% endfor %}</select>{% endif %}
+    <select class="form-select" name="gap" aria-label="Coverage"><option value="">Any coverage</option><option value="no_lecturer"{{ ' selected' if filters.gap == 'no_lecturer' }}>No lecturer</option><option value="no_resources"{{ ' selected' if filters.gap == 'no_resources' }}>No resources</option></select>
+    <noscript><button class="btn btn-secondary">Apply</button></noscript>
+  </form>
+
+  <div id="gov-results" data-gov-region data-gov-results aria-live="polite">
+    <div class="gov-results-bar">
+      <div class="gov-chips">
+        <a class="gov-chip{{ ' is-active' if filters.gap == 'no_lecturer' }}" data-gov-page href="{{ url_for('department.curriculum', **dict(page_args, gap=None if filters.gap == 'no_lecturer' else 'no_lecturer')) }}">No lecturer <b>{{ summary.no_lecturer }}</b></a>
+        <a class="gov-chip{{ ' is-active' if filters.gap == 'no_resources' }}" data-gov-page href="{{ url_for('department.curriculum', **dict(page_args, gap=None if filters.gap == 'no_resources' else 'no_resources')) }}">No resources <b>{{ summary.no_resources }}</b></a>
+      </div>
+      {% if filtered %}<a class="text-link" data-gov-page href="{{ url_for('department.curriculum') }}">Clear filters</a>{% endif %}
+    </div>
+
+    {% for group in groups %}
+    <section class="card gov-group" aria-label="{{ group.programme.name }}">
+      <h2 class="gov-group__title">{{ group.programme.name }}</h2>
+      {% for level_group in group.levels %}{% for sem in level_group.semesters %}
+      <div class="gov-sem">
+        <h3 class="gov-sem__title">{{ level_name }} {{ level_group.level.level_number }} · {{ sem.semester.label }} <span>{{ sem.modules|length }}</span></h3>
+        {% for module in sem.modules %}
+        {% set taught_by = teachers.get(module.id, []) %}
+        {% set resource_count = resources.get(module.id, 0) %}
+        <article class="gov-module{{ ' is-archived' if module.publication_status == 'archived' }}" data-gov-item>
+          <div class="gov-module__main">
+            <span class="module-code">{{ module.code or 'Code pending' }}</span>
+            <strong class="gov-module__name">{{ module.name }}</strong>
+            <span class="gov-module__meta">{{ module.type_label|replace(' Module', '') }}{% if module.academic_year %} · {{ module.academic_year.label }}{% endif %}{% if module.cohort_label %} · {{ module.cohort_label }}{% endif %}{% if module.publication_status != 'published' %} · <span class="badge badge-{{ 'neutral' if module.publication_status == 'archived' else 'warning' }}">{{ module.publication_status|title }}</span>{% endif %}</span>
+          </div>
+          <div class="gov-module__people">
+            {% for teacher in taught_by %}<span class="gov-person{{ ' is-inactive' if not teacher.active }}">{{ icons.icon('users', size=13) }} {{ teacher.name }}</span>{% else %}<span class="gov-flag">No lecturer</span>{% endfor %}
+            {% if claims.get(module.id) %}<a class="gov-claim-link" href="{{ url_for('department.module_claims', status='pending') }}">{{ claims[module.id] }} claim{{ 's' if claims[module.id] != 1 }} pending</a>{% endif %}
+          </div>
+          <div class="gov-module__res">{% if resource_count %}{{ icons.icon('file-text', size=13) }} {{ resource_count }} resource{{ 's' if resource_count != 1 }}{% else %}<span class="gov-flag gov-flag--soft">No resources</span>{% endif %}</div>
+          <div class="gov-module__actions">
+            <a class="btn btn-ghost btn-sm" href="{{ url_for('department.edit_module', module_id=module.id) }}" aria-label="Edit {{ module.code or module.name }}">{{ icons.icon('edit', size=14) }}<span class="gov-hide-sm">Edit</span></a>
+            {% if module.publication_status != 'archived' %}
+            <form method="POST" action="{{ url_for('department.archive_module', module_id=module.id) }}" data-gov-action data-gov-confirm="Archive {{ module.code or module.name }}? Students stop seeing it. Its history and resources are kept." data-gov-confirm-title="Archive module">{{ gov.csrf() }}<input type="hidden" name="next" value="{{ request.full_path }}"><button class="btn btn-ghost-danger btn-sm" aria-label="Archive {{ module.code or module.name }}">{{ icons.icon('trash', size=14) }}<span class="gov-hide-sm">Archive</span></button></form>
+            {% endif %}
+          </div>
+        </article>
+        {% endfor %}
+      </div>
+      {% endfor %}{% endfor %}
+    </section>
+    {% else %}
+    <div class="card">{{ gov.empty('layers', 'No modules match' if filtered else 'No modules yet', 'Change or clear the filters.' if filtered else 'Add a module or ask the Curriculum Administrator to publish the prospectus.') }}</div>
+    {% endfor %}
+
+    {{ gov.pagination(page, 'department.curriculum', page_args, 'modules') }}
+  </div>
+</div>
+{% endblock %}
+{% block extra_scripts %}<script src="{{ asset_url('js/governance.js') }}" defer></script>{% endblock %}

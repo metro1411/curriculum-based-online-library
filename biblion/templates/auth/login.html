@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% import "partials/icons.html" as icons %}
+{% block title %}Sign in | {{ app_name }}{% endblock %}
+{% block main_class %}page-main--flush{% endblock %}
+{% block content %}
+<div class="auth-shell auth-shell--single">
+  <div class="auth-form-side">
+    <div class="auth-card">
+      <h1>Sign in</h1>
+      <p class="subtitle">Use your registration or staff number, or your email.</p>
+      <form method="POST" action="{{ url_for('auth.login') }}" novalidate>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="next" value="{{ next }}">
+        <div class="form-group">
+          <label class="form-label" for="identifier">ID number or email</label>
+          <input class="form-input" id="identifier" name="identifier" required autocomplete="username" autofocus
+                 value="{{ request.form.get('identifier', '') }}" placeholder="2403…, 1403…, 5000… or email">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="password">Password</label>
+          <div class="password-field">
+            <input class="form-input" id="password" name="password" type="password" required autocomplete="current-password">
+            <button class="icon-button password-field__toggle" type="button" data-password-toggle aria-controls="password" aria-pressed="false" aria-label="Show password">{{ icons.icon('eye', size=17) }}</button>
+          </div>
+        </div>
+        <label class="form-check"><input type="checkbox" name="remember"> Keep me signed in on this device</label>
+        <button type="submit" class="btn btn-primary btn-block btn-lg mt-6">Sign in</button>
+      </form>
+      <p class="auth-card__footer">New to {{ app_name }}? <a href="{{ url_for('auth.register') }}">Create an account</a></p>
+      <p class="auth-card__note">Lecturer accounts open after Head of Department approval. <a href="{{ url_for('main.privacy') }}">Privacy</a></p>
+    </div>
+  </div>
+</div>
+{% endblock %}

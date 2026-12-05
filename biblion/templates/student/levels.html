@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% import "partials/icons.html" as icons %}
+{% block title %}{{ programme.name }} | {{ app_name }}{% endblock %}
+{% block content %}
+<div class="container">
+  <div class="page-header">
+    <span class="page-header__eyebrow">{{ programme.name }}</span>
+    <h1>Choose your {{ institution.level_name|lower }}</h1>
+  </div>
+
+  <div class="entity-grid">
+    {% for level in levels %}
+    <a class="entity-card {{ '' if level.is_active else 'entity-card--muted' }}" href="{{ url_for('student.semesters', dept_slug=department.slug, prog_slug=programme.slug, level_number=level.level_number) }}">
+      <div class="entity-card__top">
+        <span class="entity-card__icon">{{ icons.icon('layers', size=20) }}</span>
+        {% if not level.is_active %}<span class="badge badge-coming-soon">Coming Soon</span>{% endif %}
+      </div>
+      <h3>{{ level.label }}</h3>{% if level.year_label %}<p class="text-muted text-small">{{ level.year_label }}</p>{% endif %}
+      {% if not level.is_active %}<p>Coming soon</p>{% endif %}
+    </a>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% import "partials/icons.html" as icons %}
+{% import "lecturer/_macros.html" as lw with context %}
+{% block title %}Upload | {{ app_name }}{% endblock %}
+{% block content %}
+<div class="container-narrow lw">
+  <div class="page-header">
+    <h1>Upload a file</h1>
+    <p>Choose the file; the title fills in from its name. Publish makes it visible to the module's students.</p>
+  </div>
+  {% if modules %}
+  <section class="card card-pad">
+    {{ lw.upload_form(url_for('lecturer.upload'), resource_types, topics, modules=modules, selected=selected) }}
+  </section>
+  {% else %}
+  <div class="card empty-state">
+    <span class="empty-state__icon">{{ icons.icon('upload', size=28) }}</span>
+    <h2>No module to upload into</h2>
+    <p>You can upload once your Head of Department approves a module claim.</p>
+    <a class="btn btn-primary" href="{{ url_for('lecturer.dashboard', _anchor='claim') }}">Claim a module</a>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
+{% block extra_scripts %}<script src="{{ asset_url('js/lecturer.js') }}" defer></script>{% endblock %}

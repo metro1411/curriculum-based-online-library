@@ -17,7 +17,7 @@ def test_signed_out_pages_use_the_public_header(client):
 def test_student_sidebar_lists_student_destinations_and_marks_active(student):
     html = student.get("/learning-insights").get_data(as_text=True)
     sidebar = _sidebar(html)
-    for label in ("Dashboard", "Learning library", "DIT AI", "Ask a lecturer", "Insights", "Downloads"):
+    for label in ("Dashboard", "Learning library", "Biblion AI", "Ask a lecturer", "Insights", "Downloads"):
         assert label in sidebar
     assert "Upload resource" not in sidebar
     active = re.findall(r'class="sidebar__link is-active"[^>]*data-nav-label="([^"]+)"', sidebar)

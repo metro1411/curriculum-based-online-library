@@ -1,0 +1,30 @@
+{% import "partials/icons.html" as icons %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>You're offline | {{ app_name }}</title>
+  {# Self-contained on purpose: the service worker stores this page alone and
+     shows it whenever the network is unreachable. No user data is rendered. #}
+  <style>
+    :root { color-scheme: light dark; --bg: #f5f7f6; --surface: #fff; --text: #111c1b; --muted: #4a5a57; --accent: #0f766e; --on-accent: #fff; --border: #e2e8e6; }
+    @media (prefers-color-scheme: dark) { :root { --bg: #07110f; --surface: #0d1b19; --text: #e7f4f1; --muted: #a9c2bc; --accent: #2dd4bf; --on-accent: #042f2e; --border: #1d3532; } }
+    * { box-sizing: border-box; }
+    body { display: grid; min-height: 100vh; min-height: 100dvh; margin: 0; padding: 24px; place-items: center; background: var(--bg); color: var(--text); font: 16px/1.6 "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; }
+    main { width: min(420px, 100%); padding: 32px 28px; border: 1px solid var(--border); border-radius: 18px; background: var(--surface); text-align: center; }
+    .mark { display: grid; width: 56px; height: 56px; margin: 0 auto 18px; place-items: center; border-radius: 16px; background: var(--accent); color: var(--on-accent); }
+    h1 { margin: 0 0 8px; font-size: 1.45rem; letter-spacing: -0.02em; }
+    p { margin: 0 0 22px; color: var(--muted); }
+    a { display: inline-block; padding: 11px 22px; border-radius: 10px; background: var(--accent); color: var(--on-accent); font-weight: 600; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="mark" aria-hidden="true">{{ icons.icon('biblion', size=28) }}</div>
+    <h1>You're offline</h1>
+    <p>This page isn't saved on this device. Your home page, module pages you opened and files you saved still open without a connection. Downloaded files are in your phone's Downloads.</p>
+    <a href="">Try again</a>
+  </main>
+</body>
+</html>

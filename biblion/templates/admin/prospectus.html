@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% import "partials/icons.html" as icons %}
+{% import "department/_macros.html" as gov %}
+{% block title %}Prospectus | {{ app_name }}{% endblock %}
+{% block content %}
+<div class="container fade-in gov-page">
+  <header class="page-header">
+    <span class="page-header__eyebrow">Source of truth</span>
+    <h1>Prospectus</h1>
+    <p>The live prospectus decides every module in every department. A clean upload goes live at once; any problem stops it and nothing changes.</p>
+  </header>
+
+  <div class="gov-two-col">
+    <section class="card card-pad" aria-labelledby="upload-title">
+      <div class="section-header"><div><h2 id="upload-title">Upload</h2></div></div>
+      {% include "admin/_upload_form.html" %}
+    </section>
+    <section class="card card-pad gov-live" aria-labelledby="live-title">
+      <div class="section-header"><div><span class="section-kicker">Live now</span><h2 id="live-title">{{ live.label if live else 'Nothing live yet' }}</h2></div>{% if live %}<span class="status-chip status-chip--success"><span class="status-dot"></span>Live</span>{% endif %}</div>
+      {% if live %}
+      <p class="gov-muted">Published {{ live.published_at.strftime('%d %b %Y, %H:%M') if live.published_at else '' }}{{ ' by ' ~ live.published_by.full_name if live.published_by }}.</p>
+      <div class="gov-actions-row">
+        <a class="btn btn-secondary btn-sm" href="{{ url_for('admin.prospectus_result', version_id=live.id) }}">View report</a>
+        {% if live.undo_journal_json %}
+        <form method="POST" action="{{ url_for('admin.prospectus_undo') }}" data-gov-confirm="Undo “{{ live.label }}”? The prospectus before it becomes live again. This is refused once lecturers have added content to its new modules." data-gov-confirm-title="Undo publish">{{ gov.csrf() }}<button class="btn btn-ghost-danger btn-sm">{{ icons.icon('refresh', size=14) }} Undo publish</button></form>
+        {% endif %}
+      </div>
+      {% else %}<p class="gov-muted">No prospectus is live yet.</p>{% endif %}
+    </section>
+  </div>
+
+  <section class="card card-pad" aria-labelledby="history-title">
+    <div class="section-header"><div><h2 id="history-title">Upload history</h2></div></div>
+    {% include "admin/_history.html" %}
+    {{ gov.pagination(page, 'admin.prospectus', page_args, 'uploads') }}
+  </section>
+</div>
+{% endblock %}
+{% block extra_scripts %}<script src="{{ asset_url('js/governance.js') }}" defer></script>{% endblock %}

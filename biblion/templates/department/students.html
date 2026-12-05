@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% import "partials/icons.html" as icons %}
+{% import "department/_macros.html" as gov %}
+{% block title %}Students | {{ app_name }}{% endblock %}
+{% block content %}
+{% set endpoint = area ~ '.students' %}
+<div class="container fade-in gov-page">
+  <header class="page-header">
+    <span class="page-header__eyebrow">{{ department.name if department else 'All departments' }}</span>
+    <h1>Students</h1>
+    <p>{{ total }} student{{ 's' if total != 1 }}{% if unplaced %}, <a href="{{ url_for(endpoint, placement='unplaced') }}">{{ unplaced }} without placement</a>{% endif %}. Set placement and registered modules until SOMA is connected. Every change is audited.</p>
+  </header>
+
+  <form method="GET" action="{{ url_for(endpoint) }}" class="card gov-filters" data-gov-filter role="search" aria-label="Filter students">
+    {{ gov.search_field(filters.q, "Search name, registration number or email") }}
+    {% if departments %}<select class="form-select" name="department" aria-label="Department"><option value="">All departments</option>{% for item in departments %}<option value="{{ item.id }}"{{ ' selected' if item.id == filters.department }}>{{ item.name }}</option>{% endfor %}</select>{% endif %}
+    <select class="form-select" name="programme" aria-label="Programme"><option value="">All programmes</option>{% for programme in programmes %}<option value="{{ programme.id }}"{{ ' selected' if programme.id == filters.programme }}>{% if departments %}{{ programme.department.name }} · {% endif %}{{ programme.name }}</option>{% endfor %}</select>
+    <select class="form-select" name="placement" aria-label="Placement"><option value="">Any placement</option><option value="placed"{{ ' selected' if filters.placement == 'placed' }}>Placed</option><option value="unplaced"{{ ' selected' if filters.placement == 'unplaced' }}>Not placed</option></select>
+    <noscript><button class="btn btn-secondary">Apply</button></noscript>
+  </form>
+
+  <div id="gov-results" data-gov-region data-gov-results aria-live="polite">
+    <div class="card gov-table-card">
+      <table class="gov-table">
+        <thead><tr><th>Student</th>{% if area == 'admin' %}<th>Department</th>{% endif %}<th>Programme</th><th>{{ institution.level_name }} · Semester</th><th>Account</th><th><span class="sr-only">Actions</span></th></tr></thead>
+        <tbody>
+        {% for student in students %}
+        {% set placed = student.programme_id and student.nta_level_id and student.semester_id %}
+        <tr>
+          <td data-label="Student"><strong>{{ student.full_name }}</strong><small>{{ student.registration_number or student.email }}</small></td>
+          {% if area == 'admin' %}<td data-label="Department">{{ student.department.name if student.department else '—' }}</td>{% endif %}
+          <td data-label="Programme">{{ student.programme.name if student.programme else '—' }}</td>
+          <td data-label="Placement">{% if placed %}{{ student.nta_level.level_number }} · {{ student.semester.semester_number }}{% else %}<span class="gov-flag">Not placed</span>{% endif %}</td>
+          <td data-label="Account">{% if student.is_active_account %}<span class="status-chip status-chip--success">Active</span>{% else %}<span class="status-chip status-chip--muted">Inactive</span>{% endif %}</td>
+          <td class="gov-table__actions"><a class="btn btn-{{ 'primary' if not placed else 'ghost' }} btn-sm" href="{{ url_for(area ~ '.student_context', user_id=student.id) }}">{{ 'Place' if not placed else 'Manage' }}</a></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6">{{ gov.empty('award', 'No students match', 'Change or clear the filters.') }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {{ gov.pagination(page, endpoint, page_args, 'students') }}
+  </div>
+</div>
+{% endblock %}
+{% block extra_scripts %}<script src="{{ asset_url('js/governance.js') }}" defer></script>{% endblock %}

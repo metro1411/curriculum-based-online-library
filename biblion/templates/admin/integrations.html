@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}Integrations | {{ app_name }}{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{{ asset_url('css/integrations.css') }}">{% endblock %}
+{% block content %}
+<div class="container fade-in">
+  <div class="page-header"><span class="page-header__eyebrow">Curriculum administration</span><h1>Integrations</h1><p>Let other systems read the published curriculum with an API key, and notify them when it changes.</p></div>
+
+  {% if new_secret %}
+  <section class="card card-pad mb-6 integration-secret" role="status">
+    <div class="section-header"><div><h2>{{ new_secret.label }}</h2><p>Copy it now. It is not shown again.</p></div></div>
+    <div class="integration-secret__row">
+      <input class="form-input" id="new-secret" value="{{ new_secret.value }}" readonly autocomplete="off" spellcheck="false" aria-label="Secret">
+      <button class="btn btn-primary" type="button" data-copy-target="new-secret">Copy</button>
+    </div>
+  </section>
+  {% endif %}
+
+  <div class="curriculum-admin-grid">
+    <section class="card card-pad">
+      <div class="section-header"><div><h2>New API key</h2></div></div>
+      <form method="POST" action="{{ url_for('integrations.create_key') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="form-group"><label class="form-label" for="key-name">Name</label><input class="form-input" id="key-name" name="name" maxlength="100" placeholder="Library system" required></div>
+        <fieldset class="form-group"><legend class="form-label">Scopes</legend>
+          {% for scope, description in scopes.items() %}<label class="form-check"><input type="checkbox" name="scopes" value="{{ scope }}"{{ ' checked' if scope == 'curriculum:read' }}> <span><code>{{ scope }}</code> <small>{{ description }}</small></span></label>{% endfor %}
+        </fieldset>
+        <div class="form-group"><label class="form-label" for="key-expires">Expires</label><select class="form-select" id="key-expires" name="expires">{% for value in expiry_choices %}<option value="{{ value }}"{{ ' selected' if value == '90' }}>{{ 'Never' if value == 'never' else 'In ' ~ value ~ ' days' }}</option>{% endfor %}</select></div>
+        <button class="btn btn-primary">Create key</button>
+      </form>
+    </section>
+    <section class="card card-pad">
+      <div class="section-header"><div><h2>New webhook</h2></div></div>
+      <form method="POST" action="{{ url_for('integrations.create_webhook') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="form-group"><label class="form-label" for="hook-url">URL</label><input class="form-input" id="hook-url" name="url" type="url" maxlength="500" placeholder="https://example.org/biblion-events" required><small class="form-hint">https only. Deliveries are signed; see the API guide.</small></div>
+        <fieldset class="form-group"><legend class="form-label">Events</legend>
+          {% for event, description in events.items() %}<label class="form-check"><input type="checkbox" name="events" value="{{ event }}" checked> <span><code>{{ event }}</code> <small>{{ description }}</small></span></label>{% endfor %}
+        </fieldset>
+        <button class="btn btn-primary">Add webhook</button>
+      </form>
+    </section>
+  </div>
+
+  <section class="card card-pad mt-6">
+    <div class="section-header"><div><h2>API keys</h2><p>Base URL <code>{{ api_base }}</code> · <a class="text-link" href="{{ url_for('api.openapi_spec') }}">OpenAPI</a></p></div></div>
+    <div class="responsive-table"><table class="data-table"><thead><tr><th>Name</th><th>Scopes</th><th>Status</th><th>Last used</th><th></th></tr></thead><tbody>
+    {% for key in keys %}<tr>
+      <td><strong>{{ key.name }}</strong><small><code>{{ key.prefix }}…</code> · {{ key.created_at.strftime('%d %b %Y') }}{{ ' · ' ~ key.created_by.full_name if key.created_by }}</small></td>
+      <td>{% for scope in key.scope_list %}<code>{{ scope }}</code>{{ ' ' if not loop.last }}{% endfor %}</td>
+      <td><span class="status-chip status-chip--{{ 'success' if key.status == 'active' else 'muted' }}">{{ key.status|title }}</span>{% if key.expires_at and key.status == 'active' %}<small>Until {{ key.expires_at.strftime('%d %b %Y') }}</small>{% endif %}</td>
+      <td>{{ key.last_used_at.strftime('%d %b %Y · %H:%M') if key.last_used_at else 'Never' }}</td>
+      <td>{% if key.status == 'active' %}<form method="POST" action="{{ url_for('integrations.revoke_key', key_id=key.id) }}" data-confirm="Revoke “{{ key.name }}”? Systems using it stop working at once."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-ghost-danger btn-sm">Revoke</button></form>{% endif %}</td>
+    </tr>{% else %}<tr><td colspan="5">No API keys yet.</td></tr>{% endfor %}
+    </tbody></table></div>
+  </section>
+
+  <section class="card card-pad mt-6">
+    <div class="section-header"><div><h2>Webhooks</h2></div></div>
+    <div class="responsive-table"><table class="data-table"><thead><tr><th>URL</th><th>Events</th><th>Last delivery</th><th></th></tr></thead><tbody>
+    {% for endpoint in endpoints %}<tr>
+      <td><strong class="integration-url">{{ endpoint.url }}</strong><small>Added {{ endpoint.created_at.strftime('%d %b %Y') }}</small></td>
+      <td>{% for event in endpoint.event_list %}<code>{{ event }}</code>{{ ' ' if not loop.last }}{% endfor %}</td>
+      <td>{% if endpoint.last_status %}<span class="status-chip status-chip--{{ 'success' if endpoint.last_ok else 'muted' }}">{{ 'OK' if endpoint.last_ok else 'Failed' }} · {{ endpoint.last_status }}</span><small>{{ endpoint.last_delivery_at.strftime('%d %b %Y · %H:%M') }}{{ ' · ' ~ endpoint.last_error if endpoint.last_error }}</small>{% else %}Never{% endif %}</td>
+      <td><div class="table-actions">
+        <form method="POST" action="{{ url_for('integrations.test_webhook', endpoint_id=endpoint.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-secondary btn-sm">Send test</button></form>
+        <form method="POST" action="{{ url_for('integrations.delete_webhook', endpoint_id=endpoint.id) }}" data-confirm="Remove this webhook?"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-ghost-danger btn-sm">Remove</button></form>
+      </div></td>
+    </tr>{% else %}<tr><td colspan="4">No webhooks yet.</td></tr>{% endfor %}
+    </tbody></table></div>
+  </section>
+</div>
+{% endblock %}
+{% block extra_scripts %}<script src="{{ asset_url('js/integrations.js') }}" defer></script>{% endblock %}

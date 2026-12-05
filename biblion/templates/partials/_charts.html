@@ -1,0 +1,56 @@
+{#- Analytics marks shared by every role. One hue (the chart teal), thin marks,
+    hairline axes, values in text colours, and a table twin for every chart.
+    Pages work without JavaScript; js/charts.js only adds the hover/focus readout. -#}
+
+{% macro pct(value, total) -%}
+{{ ((value / total * 100) if total else 0)|round(1) }}
+{%- endmacro %}
+
+{#- Columns over time. points: [{"label": str, "value": int}]. -#}
+{% macro columns(points, name, unit, unit_plural=none, caption=none) %}
+{% set plural = unit_plural or unit ~ 's' %}
+{% set peak = points|map(attribute='value')|max if points else 0 %}
+<figure class="ax-chart" aria-label="{{ name }}">
+  <div class="ax-columns" data-ax-chart tabindex="0" role="group" aria-label="{{ name }}, peak {{ peak }} {{ unit if peak == 1 else plural }}. Arrow keys read each value.">
+    <span class="ax-columns__peak" aria-hidden="true">{{ peak }}</span>
+    <div class="ax-columns__plot{{ ' is-dense' if points|length > 20 }}">
+      {% for p in points %}
+      <span class="ax-col" title="{{ p.label }}: {{ p.value }} {{ unit if p.value == 1 else plural }}" data-tip-value="{{ p.value }} {{ unit if p.value == 1 else plural }}" data-tip-label="{{ p.label }}"><i style="height: {{ pct(p.value, peak) }}%"></i></span>
+      {% endfor %}
+    </div>
+    <div class="ax-columns__axis" aria-hidden="true"><span>{{ points[0].label if points }}</span><span>{{ points[-1].label if points }}</span></div>
+  </div>
+  {% if caption %}<figcaption class="ax-caption">{{ caption }}</figcaption>{% endif %}
+  <details class="ax-table">
+    <summary>Show as table</summary>
+    <table class="gov-table gov-table--numbers"><thead><tr><th scope="col">{{ 'Week' if points and '–' in points[0].label else 'Day' }}</th><th scope="col">{{ plural|capitalize }}</th></tr></thead>
+      <tbody>{% for p in points %}<tr><td>{{ p.label }}</td><td data-label="{{ plural|capitalize }}">{{ p.value }}</td></tr>{% endfor %}</tbody></table>
+  </details>
+</figure>
+{% endmacro %}
+
+{#- One ratio against its whole, e.g. topics opened of topics published. -#}
+{% macro meter(label, value, total, noun=none) %}
+<div class="ax-meter">
+  <div class="ax-meter__head"><span class="ax-meter__label">{{ label }}</span><span class="ax-meter__fig"><strong>{{ value }}</strong> of {{ total }}{{ ' ' ~ noun if noun }}</span></div>
+  <div class="ax-meter__track" role="img" aria-label="{{ label }}: {{ value }} of {{ total }}"><i style="width: {{ pct(value, total) }}%"></i></div>
+</div>
+{% endmacro %}
+
+{#- Ranked horizontal bars. rows: [(label, value)] largest first. -#}
+{% macro ranked(rows, unit, unit_plural=none) %}
+{% set plural = unit_plural or unit ~ 's' %}
+{% set peak = rows|map(attribute=1)|max if rows else 0 %}
+<ol class="ax-ranked">
+  {% for label, value in rows %}
+  <li class="ax-ranked__row">
+    <span class="ax-ranked__name">{{ label }}</span>
+    <span class="ax-ranked__bar" aria-hidden="true"><i style="width: {{ pct(value, peak) }}%"></i></span>
+    <span class="ax-ranked__fig">{{ value }}<span class="sr-only"> {{ unit if value == 1 else plural }}</span></span>
+  </li>
+  {% endfor %}
+</ol>
+{% endmacro %}
+
+{#- A bare bar for table cells: value against a shared maximum. -#}
+{% macro cell_bar(value, peak) %}<span class="ax-cellbar" aria-hidden="true"><i style="width: {{ pct(value, peak) }}%"></i></span>{% endmacro %}

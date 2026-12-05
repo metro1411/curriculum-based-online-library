@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% import "partials/icons.html" as icons %}
+{% block title %}Home | {{ app_name }}{% endblock %}
+{% block content %}
+<div class="container student-dashboard" data-offline-page>
+  <header class="page-header home-header">
+    <h1>Your modules</h1>
+    <p class="home-header__context">
+      {% if current_user.programme %}{{ current_user.programme.name }}{% endif %}{% if current_user.nta_level %} · {{ current_user.nta_level.display_label }}{% endif %}{% if current_user.semester %} · {{ current_user.semester.label }}{% endif %}{% if curriculum.academic_year %} · {{ curriculum.academic_year.label }}{% endif %}
+    </p>
+    {% if last_opened %}
+    <p class="last-opened">Last opened: <a href="{{ url_for('student.resource_view', resource_id=last_opened.id) }}">{{ last_opened.title }}</a> <span class="text-muted">· {{ last_opened.module.code or last_opened.module.name }}</span></p>
+    {% endif %}
+  </header>
+
+  {% if not curriculum.is_complete %}<div class="notice notice--warning" role="note">Your {{ curriculum.missing|join(', ') }} {{ 'is' if curriculum.missing|length == 1 else 'are' }} not recorded yet. Ask your Head of Department to update it.</div>{% endif %}
+
+  <section class="home-modules" aria-label="Current modules">
+    {% for module in curriculum.modules %}
+    {% set files = module_resource_counts.get(module.id, 0) %}
+    {% set cov = topic_coverage.get(module.id, (0, 0)) %}
+    <a class="home-module" href="{{ url_for('student.module_resources', module_id=module.id) }}">
+      <span class="home-module__code">{{ module.code or 'Code pending' }}</span>
+      <span class="home-module__name">{{ module.name }}</span>
+      <span class="home-module__meta">{{ files }} file{{ '' if files == 1 else 's' }}{% if cov[1] %} · opened {{ cov[0] }} of {{ cov[1] }} topics{% endif %}</span>
+    </a>
+    {% else %}
+    <div class="card empty-state empty-state--compact"><p>No modules are linked to your programme and semester yet.</p></div>
+    {% endfor %}
+  </section>
+  <p class="home-links">
+    <a class="btn btn-primary" href="{{ url_for('ai.assistant') }}">{{ icons.icon('message', size=16) }} Ask the study assistant</a>
+    <a class="btn btn-secondary" href="{{ url_for('student.search') }}">{{ icons.icon('search', size=16) }} Search all modules</a>
+    <a class="text-link" href="{{ url_for('student.departments') }}">Browse by programme, level and semester</a>
+  </p>
+  {% if curriculum.includes_legacy_modules %}<p class="form-hint">Some module records have not been checked against the prospectus yet.</p>{% endif %}
+
+  {% if latest_announcements %}
+  <section class="home-section" aria-labelledby="digest-title">
+    <div class="section-header"><h2 id="digest-title">Announcements</h2><a href="{{ url_for('student.announcements_page') }}" class="text-link">All announcements</a></div>
+    {% for item in latest_announcements %}
+    <a class="mini-resource" href="{{ url_for('student.announcements_page', module_id=item.module_id) }}#{{ item.anchor }}"><span class="mini-resource__icon">{{ icons.icon('pin' if item.is_pinned else 'megaphone', size=16) }}</span><div><div class="mini-resource__title">{{ item.title }}</div><div class="mini-resource__meta">{{ item.module.code or item.module.name }} · {{ item.author.full_name }} · {{ item.created_at.strftime('%d %b') }}</div></div></a>
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  <div class="home-columns">
+    <section class="home-section" aria-labelledby="recent-title">
+      <h2 id="recent-title">Recently opened</h2>
+      {% for view in continue_learning %}
+      <a class="mini-resource" href="{{ url_for('student.resource_view', resource_id=view.resource.id) }}"><span class="mini-resource__icon">{{ icons.icon('file-text', size=16) }}</span><div><div class="mini-resource__title">{{ view.resource.title }}</div><div class="mini-resource__meta">{{ view.resource.module.code or view.resource.module.name }} · {{ view.resource.type_label }}</div></div></a>
+      {% else %}
+      <p class="text-muted text-small">{{ 'Nothing else yet.' if last_opened else 'Files you open appear here.' }}</p>
+      {% endfor %}
+    </section>
+
+    <section class="home-section" aria-labelledby="saved-title">
+      <h2 id="saved-title">Saved</h2>
+      {% for resource in saved_resources %}
+      <a class="mini-resource" href="{{ url_for('student.resource_view', resource_id=resource.id) }}"><span class="mini-resource__icon">{{ icons.icon('bookmark', size=16) }}</span><div><div class="mini-resource__title">{{ resource.title }}</div><div class="mini-resource__meta">{{ resource.module.code or resource.module.name }}{% if resource.file_size_bytes %} · {{ resource.file_size_bytes|filesize }}{% endif %}</div></div></a>
+      {% else %}
+      <p class="text-muted text-small">Press Save on a file to keep it here. Saved PDFs and notes open offline on this device.</p>
+      {% endfor %}
+    </section>
+
+    <section class="home-section" aria-labelledby="downloads-title">
+      <div class="section-header"><h2 id="downloads-title">Downloads</h2>{% if recent_downloads %}<a href="{{ url_for('student.downloads') }}" class="text-link">All downloads</a>{% endif %}</div>
+      {% for download in recent_downloads %}
+      <a class="mini-resource" href="{{ url_for('student.resource_view', resource_id=download.resource.id) }}"><span class="mini-resource__icon">{{ icons.icon('download', size=16) }}</span><div><div class="mini-resource__title">{{ download.resource.title }}</div><div class="mini-resource__meta">{{ download.resource.module.code or download.resource.module.name }} · {{ download.downloaded_at.strftime('%d %b %Y') }}</div></div></a>
+      {% else %}
+      <p class="text-muted text-small">Files you download appear here.</p>
+      {% endfor %}
+    </section>
+  </div>
+
+  <section class="home-section" aria-labelledby="focus-title">
+    <h2 id="focus-title">Study recommendations</h2>
+    {% for item in curriculum_recommendations %}
+    <div class="recommendation">
+      <p>{{ item.message }}</p>
+      <details><summary>Why this?</summary><ul class="text-small"><li>{{ item.evidence.module_actions }} study action(s) in this module over {{ item.evidence.window_days }} days</li><li>Average across your other modules: {{ item.evidence.average_other_modules }}</li><li>Questions asked: {{ item.evidence.questions_asked }}</li><li>{{ item.evidence.verified_resources }} approved file(s) available</li><li>Compared across your {{ item.evidence.curriculum_basis }}</li></ul></details>
+      <a class="btn btn-secondary btn-sm" href="{{ url_for('student.module_resources', module_id=item.module.id) }}">Open {{ item.module.code or item.module.name }}</a>
+    </div>
+    {% else %}
+    <p class="text-muted text-small">Nothing to suggest: your activity is spread across your modules.</p>
+    {% endfor %}
+    <p class="form-hint">{{ recommendation_note }}</p>
+  </section>
+</div>
+{% endblock %}

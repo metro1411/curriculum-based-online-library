@@ -5,10 +5,10 @@ from urllib.error import HTTPError, URLError
 
 import pytest
 
-import academic_context
+from biblion.curriculum import student_context as academic_context
 from conftest import db, user_id
-from integrations import soma
-from models import (
+from biblion.integrations import soma
+from biblion.models import (
     AuditLog, IntegrationSyncLog, Module, StudentAcademicContext, StudentModuleRegistration, User,
 )
 
@@ -159,7 +159,7 @@ def test_unmatched_programme_is_not_created(app, fresh_student):
         db.session.commit()
         assert result["status"] == "unmatched" and "not in the published curriculum" in result["message"]
         assert _placement(db.session.get(User, student_id)) == before
-        from models import Programme
+        from biblion.models import Programme
         assert Programme.query.filter_by(name="DEMO Unknown").first() is None
 
 

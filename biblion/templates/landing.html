@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% import "partials/icons.html" as icons %}
+{% block title %}{{ app_name }} | {{ institution.name }}{% endblock %}
+
+{% block content %}
+<section class="landing">
+  <div class="container landing__inner">
+    <div class="landing__copy">
+      <p class="landing__kicker">{{ institution.name }}</p>
+      <h1>Every {{ institution.short_name }} module's notes, past papers and lecturer files in one place.</h1>
+      <p class="landing__tagline">Course materials and a study assistant for your programme.</p>
+      <div class="hero-actions">
+        <a href="{{ url_for('auth.register') }}" class="btn btn-primary btn-lg">Create account</a>
+        <a href="{{ url_for('auth.login') }}" class="btn btn-secondary btn-lg">Sign in</a>
+      </div>
+      {% if module_count %}
+      <p class="landing__facts">{{ '{:,}'.format(module_count) }} module{{ '' if module_count == 1 else 's' }}{% if file_count %} · {{ '{:,}'.format(file_count) }} lecturer file{{ '' if file_count == 1 else 's' }}{% endif %}</p>
+      {% endif %}
+    </div>
+
+    {% if preview %}
+    <figure class="landing-preview" aria-label="A module as students see it">
+      <div class="landing-preview__bar"><span>{{ preview.code or 'Code pending' }}</span><span>{{ preview.semester.nta_level.programme.name }}</span></div>
+      <div class="landing-preview__body">
+        <strong class="landing-preview__title">{{ preview.name }}</strong>
+        <p class="landing-preview__meta">{{ preview.semester.nta_level.display_label }} · {{ preview.semester.label }}{% if preview.credits_label %} · {{ preview.credits_label }} credits{% endif %}</p>
+        <ul>
+          {% for item in preview_files %}
+          <li><span>{{ item.title }}</span><small>{{ item.type_label }}{% if item.file_size_bytes %} · {{ item.file_size_bytes|filesize }}{% endif %} · {{ item.uploaded_by.full_name }}</small></li>
+          {% else %}
+          <li><span>No lecturer files yet</span><small>Files appear here once a lecturer publishes them.</small></li>
+          {% endfor %}
+        </ul>
+      </div>
+      <figcaption>A live module from the library.</figcaption>
+    </figure>
+    {% endif %}
+  </div>
+</section>
+
+<section class="landing-notes">
+  <div class="container landing-notes__inner">
+    <p><strong>Students</strong> see the modules for their programme, level and semester, with files their lecturers have approved. Ask the study assistant about a file, or ask a lecturer without showing your name.</p>
+    <p><strong>Lecturers</strong> upload into the modules their Head of Department approved. <strong>Heads of Department</strong> keep modules and lecturers current.</p>
+    <p class="text-small"><a href="{{ url_for('main.privacy') }}">How your data is handled</a></p>
+  </div>
+</section>
+{% endblock %}

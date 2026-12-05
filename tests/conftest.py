@@ -20,7 +20,7 @@ import pytest
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
 
-_DATABASE_FILE = Path(tempfile.gettempdir()) / f"smart_dit_pytest_{os.getpid()}.db"
+_DATABASE_FILE = Path(tempfile.gettempdir()) / f"biblion_pytest_{os.getpid()}.db"
 _DATABASE_FILE.unlink(missing_ok=True)
 os.environ.update({
     "DATABASE_URL": f"sqlite:///{_DATABASE_FILE.as_posix()}",
@@ -41,16 +41,16 @@ os.environ.update({
 for _key in ("INITIAL_STUDENT_PASSWORD", "INITIAL_LECTURER_PASSWORD", "CURRENT_ACADEMIC_YEAR"):
     os.environ.pop(_key, None)
 
-import config  # noqa: E402
+from biblion import config  # noqa: E402
 
 # Seeding writes starter files at import time of the app factory; keep them
 # out of the project's uploads folder.
-_UPLOADS = tempfile.TemporaryDirectory(prefix="smart-dit-pytest-")
+_UPLOADS = tempfile.TemporaryDirectory(prefix="biblion-pytest-")
 config.RESOURCE_UPLOAD_DIR = _UPLOADS.name
 
 from app import app as flask_app  # noqa: E402
-from extensions import db  # noqa: E402
-from models import AcademicYear, LecturerAssignment, Module, Resource, User  # noqa: E402
+from biblion.extensions import db  # noqa: E402
+from biblion.models import AcademicYear, LecturerAssignment, Module, Resource, User  # noqa: E402
 
 STUDENT = ("student@dit.ac.tz", "Student@123")
 LECTURER = ("lecturer@dit.ac.tz", "Lecturer@123")

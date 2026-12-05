@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% import "partials/icons.html" as icons %}
+{% import "department/_macros.html" as gov %}
+{% block title %}Edit {{ module.code or module.name }} | {{ app_name }}{% endblock %}
+{% block content %}
+{% set level = module.semester.nta_level %}
+<div class="container fade-in gov-page">
+  <header class="page-header">
+    <span class="page-header__eyebrow"><a href="{{ url_for('department.curriculum', programme=level.programme_id, level=level.level_number, semester=module.semester.semester_number) }}">{{ icons.icon('arrow-left', size=13) }} {{ level.programme.name }} · {{ institution.level_name }} {{ level.level_number }} · {{ module.semester.label }}</a></span>
+    <h1>{{ module.code or 'Code pending' }} · {{ module.name }}</h1>
+    <p>{{ module.academic_year.label if module.academic_year else 'No academic year' }} · {{ module.provenance_label }}</p>
+  </header>
+
+  <div class="gov-edit-layout">
+    <form method="POST" class="card card-pad">
+      {{ gov.csrf() }}
+      <div class="form-grid form-grid--two">
+        <div class="form-group"><label class="form-label" for="edit-module-code">Module code</label>
+          <input class="form-input" id="edit-module-code" name="code" value="{{ form.code or '' }}" maxlength="30" required autocapitalize="characters">
+          <small class="form-hint">Unique within this programme and academic year.</small></div>
+        <div class="form-group"><label class="form-label" for="edit-module-type">Module type</label>
+          <select class="form-select" id="edit-module-type" name="module_type" required>{% for key, label in module_types %}<option value="{{ key }}"{{ ' selected' if form.module_type == key }}>{{ label }}</option>{% endfor %}</select></div>
+      </div>
+      <div class="form-group"><label class="form-label" for="edit-module-name">Module name</label>
+        <input class="form-input" id="edit-module-name" name="name" value="{{ form.name or '' }}" maxlength="200" required></div>
+      <div class="form-grid form-grid--two">
+        <div class="form-group"><label class="form-label" for="edit-module-cohort">Class or cohort <span class="gov-muted">(optional)</span></label>
+          <input class="form-input" id="edit-module-cohort" name="cohort_label" value="{{ form.cohort_label or '' }}" maxlength="80"></div>
+        <div class="form-group"><label class="form-label" for="edit-module-status">Status</label>
+          <select class="form-select" id="edit-module-status" name="publication_status">{% for value, label in [('published', 'Published: students see it'), ('draft', 'Draft: hidden from students'), ('archived', 'Archived: hidden, history kept')] %}<option value="{{ value }}"{{ ' selected' if form.publication_status == value }}>{{ label }}</option>{% endfor %}</select></div>
+      </div>
+      <div class="form-group"><label class="form-label" for="edit-module-description">Description <span class="gov-muted">(optional)</span></label>
+        <textarea class="form-textarea" id="edit-module-description" name="description" rows="4" maxlength="5000">{{ form.description or '' }}</textarea></div>
+      <div class="form-actions"><button class="btn btn-primary">Save module</button><a class="btn btn-ghost" href="{{ url_for('department.curriculum', programme=level.programme_id, level=level.level_number, semester=module.semester.semester_number) }}">Cancel</a></div>
+    </form>
+
+    <aside class="gov-aside">
+      <section class="card card-pad">
+        <h2 class="gov-aside__title">Teaching</h2>
+        {% for teacher in teachers %}<p class="gov-person{{ ' is-inactive' if not teacher.active }}">{{ icons.icon('users', size=13) }} {{ teacher.name }}{% if not teacher.active %} (inactive){% endif %}</p>{% else %}<p><span class="gov-flag">No lecturer</span></p>{% endfor %}
+        {% if claims %}<p><a class="text-link" href="{{ url_for('department.module_claims', status='pending') }}">{{ claims }} claim{{ 's' if claims != 1 }} pending</a></p>{% endif %}
+        <p class="gov-muted">{{ resource_count }} resource{{ 's' if resource_count != 1 }}</p>
+      </section>
+      <section class="card card-pad">
+        <h2 class="gov-aside__title">History</h2>
+        {{ gov.activity_list(history) }}
+      </section>
+    </aside>
+  </div>
+</div>
+{% endblock %}

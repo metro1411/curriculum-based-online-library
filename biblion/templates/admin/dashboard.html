@@ -1,0 +1,121 @@
+{% extends "base.html" %}
+{% import "partials/icons.html" as icons %}
+{% import "department/_macros.html" as gov %}
+{% import "partials/_charts.html" as charts %}
+{% macro coverage_cells(with_lecturer, with_files, modules) %}
+<td class="ax-cov__cell" data-label="With a lecturer"><span class="ax-cov__fig">{{ with_lecturer }} <small>of {{ modules }}</small></span><span class="ax-meter__track" role="img" aria-label="{{ with_lecturer }} of {{ modules }} live modules have a lecturer"><i style="width: {{ charts.pct(with_lecturer, modules) }}%"></i></span></td>
+<td class="ax-cov__cell" data-label="With files"><span class="ax-cov__fig">{{ with_files }} <small>of {{ modules }}</small></span><span class="ax-meter__track" role="img" aria-label="{{ with_files }} of {{ modules }} live modules have files"><i style="width: {{ charts.pct(with_files, modules) }}%"></i></span></td>
+{% endmacro %}
+{% block title %}Curriculum administration | {{ app_name }}{% endblock %}
+{% block content %}
+<div class="container fade-in gov-page">
+  <header class="page-header page-header--split">
+    <div>
+      <span class="page-header__eyebrow">Curriculum Administrator</span>
+      <h1>{{ institution.short_name }} curriculum</h1>
+      <p>{{ overview|length }} departments · {{ totals.programmes }} programmes · {{ totals.modules }} live modules · {{ totals.students }} students</p>
+    </div>
+    <div class="hero-actions">
+      <a class="btn btn-secondary" href="{{ url_for('admin.students', placement='unplaced') }}">Students to place{% if totals.unplaced %} <span class="badge badge-warning">{{ totals.unplaced }}</span>{% endif %}</a>
+      <a class="btn btn-secondary" href="{{ url_for('admin.audit_log') }}">Audit log</a>
+    </div>
+  </header>
+
+  {% if stopped %}
+  <div class="gov-callout gov-callout--warning" role="status">
+    {{ icons.icon('alert-circle', size=18) }}
+    <p><strong>The last upload was stopped.</strong> “{{ stopped.label }}” had problems, so nothing changed. <a href="{{ url_for('admin.prospectus_result', version_id=stopped.id) }}">See the problems</a></p>
+  </div>
+  {% endif %}
+
+  <div class="gov-two-col">
+    <section class="card card-pad gov-live" aria-labelledby="live-title">
+      <div class="section-header"><div><span class="section-kicker">Live prospectus</span><h2 id="live-title">{{ live.label if live else 'Nothing live yet' }}</h2></div>{% if live %}<span class="status-chip status-chip--success"><span class="status-dot"></span>Live</span>{% endif %}</div>
+      {% if live %}
+      <dl class="gov-facts">
+        <div><dt>Published</dt><dd>{{ live.published_at.strftime('%d %b %Y, %H:%M') if live.published_at else '—' }}</dd></div>
+        <div><dt>By</dt><dd>{{ live.published_by.full_name if live.published_by else 'System' }}</dd></div>
+        <div><dt>Academic year</dt><dd>{{ live.academic_year_label }}</dd></div>
+        <div><dt>Live modules</dt><dd>{{ totals.modules }}</dd></div>
+      </dl>
+      <div class="gov-actions-row">
+        <a class="btn btn-secondary btn-sm" href="{{ url_for('admin.prospectus_result', version_id=live.id) }}">View report</a>
+        {% if live.prospectus_document %}<a class="btn btn-ghost btn-sm" href="{{ url_for('admin.prospectus_file', version_id=live.id) }}">{{ icons.icon('download', size=14) }} File</a>{% endif %}
+        {% if live.undo_journal_json %}
+        <form method="POST" action="{{ url_for('admin.prospectus_undo') }}" data-gov-confirm="Undo “{{ live.label }}”? The prospectus before it becomes live again. This is refused once lecturers have added content to its new modules." data-gov-confirm-title="Undo publish">{{ gov.csrf() }}<input type="hidden" name="next" value="{{ request.path }}"><button class="btn btn-ghost-danger btn-sm">{{ icons.icon('refresh', size=14) }} Undo publish</button></form>
+        {% endif %}
+      </div>
+      {% else %}
+      <p class="gov-muted">Upload the prospectus to publish every department's modules.</p>
+      {% endif %}
+    </section>
+
+    <section class="card card-pad" aria-labelledby="upload-title">
+      <div class="section-header"><div><span class="section-kicker">New edition</span><h2 id="upload-title">Upload prospectus</h2></div></div>
+      {% include "admin/_upload_form.html" %}
+    </section>
+  </div>
+
+  <section class="card card-pad" aria-labelledby="history-title">
+    <div class="section-header"><div><h2 id="history-title">Publish history</h2></div><a class="text-link" href="{{ url_for('admin.prospectus') }}">All uploads</a></div>
+    {% include "admin/_history.html" %}
+  </section>
+
+  <section class="card card-pad" aria-labelledby="departments-title">
+    <div class="section-header"><div><h2 id="departments-title">Departments</h2><p class="gov-muted">Live curriculum, coverage and people per department.</p></div><a class="btn btn-secondary btn-sm" href="{{ url_for('admin.coverage_export') }}" download>{{ icons.icon('download', size=14) }} Export all (CSV)</a></div>
+    <div class="gov-table-card gov-table-card--flat">
+      <table class="gov-table gov-table--numbers ax-cov">
+        <thead><tr><th>Department</th><th>Programmes</th><th>Live modules</th><th class="ax-cov__cell">With a lecturer</th><th class="ax-cov__cell">With files</th><th>Lecturers</th><th>Students</th><th>Not placed</th><th>Resources</th></tr></thead>
+        <tbody>
+        {% for row in overview %}
+        <tr>
+          <td data-label="Department"><strong>{{ row.department.name }}</strong><small>{% if row.head %}HOD: {{ row.head }}{% else %}No HOD yet{% endif %}{% if row.requests %} · {{ row.requests }} registration{{ 's' if row.requests != 1 }} waiting{% endif %}</small></td>
+          <td data-label="Programmes">{{ row.programmes }}</td>
+          <td data-label="Live modules">{{ row.modules }}</td>
+          {% set cov = coverage.get(row.department.id, {}) %}
+          {{ coverage_cells(cov.with_lecturer or 0, cov.with_files or 0, row.modules) }}
+          <td data-label="Lecturers">{{ row.lecturers }}</td>
+          <td data-label="Students"><a href="{{ url_for('admin.students', department=row.department.id) }}">{{ row.students }}</a></td>
+          <td data-label="Not placed">{% if row.unplaced %}<a class="gov-num-warn" href="{{ url_for('admin.students', department=row.department.id, placement='unplaced') }}">{{ row.unplaced }}</a>{% else %}0{% endif %}</td>
+          <td data-label="Resources">{{ row.resources }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="9">{{ gov.empty('layers', 'No departments yet', 'Departments appear when a prospectus is published.') }}</td></tr>
+        {% endfor %}
+        </tbody>
+        {% if overview|length > 1 %}
+        <tfoot><tr><th scope="row">All departments</th><td data-label="Programmes">{{ totals.programmes }}</td><td data-label="Live modules">{{ totals.modules }}</td>{% set all_cov = coverage.values()|list %}{{ coverage_cells(all_cov|sum(attribute='with_lecturer'), all_cov|sum(attribute='with_files'), totals.modules) }}<td data-label="Lecturers">{{ totals.lecturers }}</td><td data-label="Students">{{ totals.students }}</td><td data-label="Not placed">{{ totals.unplaced }}</td><td data-label="Resources">{{ totals.resources }}</td></tr></tfoot>
+        {% endif %}
+      </table>
+    </div>
+  </section>
+
+  <section class="card card-pad" aria-labelledby="duplicates-title" id="possible-duplicates">
+    <div class="section-header">
+      <div><h2 id="duplicates-title">Possible duplicates</h2><p class="gov-muted">Live modules sharing a code in one semester under different names, usually printing errors in the prospectus. Shown only: correct the prospectus and upload again. Exact duplicates (same code and name) are merged automatically.</p></div>
+      <span class="badge badge-{{ 'warning' if duplicates else 'teal' }}">{{ duplicates|length }}</span>
+    </div>
+    {% if duplicates %}
+    <details class="gov-dups"{% if duplicates|length <= 6 %} open{% endif %}>
+      <summary>Show {{ duplicates|length }} shared code{{ 's' if duplicates|length != 1 }}</summary>
+      <ul class="gov-dup-list">
+        {% for group in duplicates %}
+        <li class="gov-dup">
+          <div class="gov-dup__head"><span class="module-code">{{ group.code }}</span><small>{{ group.department }} · {{ group.programme }} · {{ institution.level_name }} {{ group.level.level_number }} · {{ group.semester.label }}</small></div>
+          <ul>{% for module in group.modules %}<li>{{ module.name }}</li>{% endfor %}</ul>
+        </li>
+        {% endfor %}
+      </ul>
+    </details>
+    {% else %}
+    <p class="gov-empty-line">No shared codes with different names.</p>
+    {% endif %}
+  </section>
+
+  <section class="card card-pad" aria-labelledby="soma-title">
+    <div class="section-header"><div><h2 id="soma-title">SOMA</h2></div><span class="status-chip status-chip--{{ 'success' if soma_health.status in ('ok', 'configured') else 'muted' }}">{{ soma_health.status|replace('_', ' ')|capitalize }}</span></div>
+    <p class="gov-muted">{{ soma_health.message }}{% if soma_adapter == 'mock' %} <strong>The DEMO mock adapter is active.</strong>{% endif %}</p>
+  </section>
+</div>
+{% endblock %}
+{% block extra_scripts %}<script src="{{ asset_url('js/governance.js') }}" defer></script>{% endblock %}

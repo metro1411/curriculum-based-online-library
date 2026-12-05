@@ -3,7 +3,7 @@
 import pytest
 
 from conftest import db, user_id
-from models import CurriculumVersion, LecturerAssignment, Module, Resource, User
+from biblion.models import CurriculumVersion, LecturerAssignment, Module, Resource, User
 
 HOD_PAGES = ["/department/students", "/department/curriculum"]
 ADMIN_PAGES = ["/admin", "/admin/prospectus", "/admin/students", "/admin/audit-log"]
@@ -66,7 +66,7 @@ def test_admin_sign_up_needs_the_activation_code(app, client):
 
 
 def test_switched_off_admins_are_restored(app):
-    from app import _apply_schema_migrations
+    from biblion.database import apply_schema_migrations as _apply_schema_migrations
 
     with app.app_context():
         user = User(full_name="Former Admin", email="former.admin@example.test", username="former.admin",
