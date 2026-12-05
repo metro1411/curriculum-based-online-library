@@ -4,10 +4,10 @@ from types import SimpleNamespace
 
 import pytest
 
-import ai_engine
-import curriculum_context
+from biblion.ai import engine as ai_engine
+from biblion.ai import curriculum_context
 from conftest import STUDENT, db
-from models import (
+from biblion.models import (
     AIMessage, CurriculumVersion, Module, ProspectusChunk, ProspectusDocument, Resource, Semester, User,
 )
 
@@ -104,7 +104,7 @@ def test_learning_objectives_improve_retrieval(app, seeded, lecturer):
                             learning_objectives="Sketch a Nyquistplot and interpret encirclements")
         db.session.add(resource)
         db.session.flush()
-        from models import ResourceChunk
+        from biblion.models import ResourceChunk
         db.session.add(ResourceChunk(resource_id=resource.id, chunk_index=0,
                                      content="Unit 9 reference link. Nyquistplot encirclements"))
         db.session.flush()

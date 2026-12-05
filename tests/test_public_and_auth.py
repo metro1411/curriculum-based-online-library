@@ -7,7 +7,7 @@ def test_landing_and_health(client):
     assert client.get("/").status_code == 200
     health = client.get("/health")
     assert health.status_code == 200
-    assert health.get_json() == {"status": "ok"}
+    assert health.get_json() == {"status": "ok", "database": "ok"}
     assert "frame-ancestors 'none'" in health.headers["Content-Security-Policy"]
 
 

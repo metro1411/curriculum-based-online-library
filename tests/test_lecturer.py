@@ -5,7 +5,7 @@ import io
 import pytest
 
 from conftest import db, sign_in, STUDENT
-from models import LecturerAssignment, Module, Resource, Topic, User
+from biblion.models import LecturerAssignment, Module, Resource, Topic, User
 
 TOPIC = {
     "unit_label": "Lab 1",

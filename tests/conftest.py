@@ -41,7 +41,7 @@ os.environ.update({
 for _key in ("INITIAL_STUDENT_PASSWORD", "INITIAL_LECTURER_PASSWORD", "CURRENT_ACADEMIC_YEAR"):
     os.environ.pop(_key, None)
 
-import config  # noqa: E402
+from biblion import config  # noqa: E402
 
 # Seeding writes starter files at import time of the app factory; keep them
 # out of the project's uploads folder.
@@ -49,8 +49,8 @@ _UPLOADS = tempfile.TemporaryDirectory(prefix="smart-dit-pytest-")
 config.RESOURCE_UPLOAD_DIR = _UPLOADS.name
 
 from app import app as flask_app  # noqa: E402
-from extensions import db  # noqa: E402
-from models import AcademicYear, LecturerAssignment, Module, Resource, User  # noqa: E402
+from biblion.extensions import db  # noqa: E402
+from biblion.models import AcademicYear, LecturerAssignment, Module, Resource, User  # noqa: E402
 
 STUDENT = ("student@dit.ac.tz", "Student@123")
 LECTURER = ("lecturer@dit.ac.tz", "Lecturer@123")

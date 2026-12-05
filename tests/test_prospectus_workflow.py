@@ -12,9 +12,9 @@ from decimal import Decimal
 import pytest
 from flask import has_app_context
 
-import curriculum_service as svc
+from biblion.curriculum import prospectus as svc
 from conftest import db
-from models import (
+from biblion.models import (
     CurriculumEntry, CurriculumVersion, Department, DraftProgramme, LecturerAssignment, Module,
     ProspectusChunk, ProspectusDocument, Resource, Topic, User,
 )
@@ -424,7 +424,7 @@ def test_valid_version_passes_with_credit_warning_only(draft):
 def test_docx_tables_keep_their_rows_and_place(tmp_path):
     import docx
 
-    from file_processing import extract_text
+    from biblion.files.extract import extract_text
 
     document = docx.Document()
     document.add_paragraph("Semester I")

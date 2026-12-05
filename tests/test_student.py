@@ -5,9 +5,9 @@ from unittest.mock import patch
 
 import pytest
 
-import ai_engine
+from biblion.ai import engine as ai_engine
 from conftest import db
-from models import AIAnswerFeedback, LearningEvent, ResourceStudySession, StudentPreference, User, utcnow
+from biblion.models import AIAnswerFeedback, LearningEvent, ResourceStudySession, StudentPreference, User, utcnow
 
 GENERATED = {
     "ok": True,

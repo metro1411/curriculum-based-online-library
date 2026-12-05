@@ -3,9 +3,9 @@
 import json
 import uuid
 
-import recommendations
+from biblion.learning import recommendations
 from conftest import STUDENT, db
-from models import AuditLog, LearningEvent, Module, Resource, User
+from biblion.models import AuditLog, LearningEvent, Module, Resource, User
 
 
 def _title(base):
@@ -89,14 +89,14 @@ def test_owner_can_edit_mapping_fields(app, approved_lecturer, seeded):
 
 def _clear_activity(student_id):
     LearningEvent.query.filter_by(student_id=student_id).delete()
-    from models import ResourceView
+    from biblion.models import ResourceView
     ResourceView.query.filter_by(student_id=student_id).delete()
 
 
 def test_recommendation_flags_low_activity_with_evidence(app, seeded):
     with app.app_context():
         student = User.query.filter_by(email=STUDENT[0]).one()
-        import academic_context
+        from biblion.curriculum import student_context as academic_context
         modules, _ = academic_context.current_modules(student)
         with_resources = [m for m in modules if any(r.is_verified for r in m.resources)]
         assert len(with_resources) >= 2, "seed data should give the student several resourced modules"

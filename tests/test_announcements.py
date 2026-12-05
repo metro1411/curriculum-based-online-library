@@ -4,9 +4,9 @@ import itertools
 
 import pytest
 
-import announcements
+from biblion.messaging import announcements
 from conftest import STUDENT, db
-from models import Announcement, AuditLog, Module, Notification, User
+from biblion.models import Announcement, AuditLog, Module, Notification, User
 
 _titles = itertools.count(1)
 
@@ -97,7 +97,7 @@ def test_lecturer_cannot_post_to_a_module_they_do_not_teach(app, lecturer):
 
 
 def lecturer_user_assignments(user):
-    from models import LecturerAssignment
+    from biblion.models import LecturerAssignment
     return LecturerAssignment.query.filter_by(lecturer_id=user.id, status="approved").all()
 
 
@@ -166,7 +166,7 @@ def test_registered_lecturer_can_announce_after_claim_approval(app, hod, registe
     """The path a real staff member follows: register, get verified, claim a
     module, wait for the HOD, then message the class."""
     from conftest import sign_in, user_id
-    from models import LecturerAssignment
+    from biblion.models import LecturerAssignment
 
     number, password = register_lecturer()
     lecturer_id = user_id(app, number)
@@ -196,7 +196,7 @@ def test_registered_lecturer_can_announce_after_claim_approval(app, hod, registe
 
 
 def test_unpublished_module_is_explained_not_silently_hidden(app, hod, approved_lecturer, hod_module_id):
-    from models import LecturerAssignment
+    from biblion.models import LecturerAssignment
     with app.app_context():
         db.session.add(LecturerAssignment(lecturer_id=approved_lecturer.user_id, module_id=hod_module_id, status="approved"))
         module = db.session.get(Module, hod_module_id)

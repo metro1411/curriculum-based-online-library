@@ -1,8 +1,6 @@
 """AI answer formatting: maths, flashcards, quizzes and provider errors."""
 
-import ai_engine
-
-
+from biblion.ai import engine as ai_engine
 def test_authentication_failures_give_an_actionable_message():
     message = ai_engine._provider_error_message(Exception("401 UNAUTHENTICATED"))
     assert "credentials" in message.lower()
