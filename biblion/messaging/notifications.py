@@ -45,7 +45,7 @@ def _send_email(user, title, body, target_url=None):
             if not base_url and has_request_context():
                 base_url = request.url_root.rstrip("/")
             absolute_url = f"{base_url}{target_url}" if base_url else None
-        safe_body += "\n\nSign in to Smart DIT Learning Hub to view the update."
+        safe_body += "\n\nSign in to Biblion to view the update."
         if absolute_url:
             safe_body += f"\n{absolute_url}"
     message.set_content(safe_body)

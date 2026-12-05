@@ -1,7 +1,7 @@
 """
 ai_engine.py
 ------------
-The DIT AI Learning Assistant.
+The Biblion AI learning assistant.
 
 This module implements:
 
@@ -31,7 +31,7 @@ import bleach
 import markdown as md_lib
 from flask import current_app
 
-logger = logging.getLogger("smart_dit_archive.ai_engine")
+logger = logging.getLogger("biblion.ai_engine")
 
 # ---------------------------------------------------------------------------
 # Availability
@@ -239,12 +239,12 @@ def unique_sources(chunks_out, limit=3):
 # Prompting
 # ---------------------------------------------------------------------------
 
-SYSTEM_PROMPT = """You are the DIT AI Learning Assistant inside Smart DIT Learning Hub for
+SYSTEM_PROMPT = """You are the Biblion AI learning assistant inside Biblion for
 students of the Dar es Salaam Institute of Technology (DIT).
 
 Your purpose is to help DIT students understand academic concepts and coursework.
 
-Your primary knowledge source is the academic content stored in the Smart DIT Online \
+Your primary knowledge source is the academic content stored in the Biblion \
 Archive. You will be given retrieved excerpts from lecturer-provided resources when \
 available - treat these as your primary source of truth for DIT-specific content, and \
 prefer them over general knowledge whenever they are relevant.
@@ -713,7 +713,7 @@ def _answer_document(content_html, mode):
         '<header class="ai-answer-document__header">'
         '<span class="ai-answer-document__mark" aria-hidden="true">✦</span>'
         '<span class="ai-answer-document__identity">'
-        '<small>DIT AI learning response</small>'
+        '<small>Biblion AI learning response</small>'
         f"<strong>{mode_label}</strong>"
         "</span>"
         '<span class="ai-answer-document__quality">Clear · structured · reviewable</span>'
@@ -807,7 +807,7 @@ UNAVAILABLE_MESSAGE = (
 )
 
 GENERIC_ERROR_MESSAGE = (
-    "The DIT AI Learning Assistant is temporarily unavailable. Please try again in a "
+    "The Biblion AI learning assistant is temporarily unavailable. Please try again in a "
     "moment. If this keeps happening, check that the Gemini API key is valid and that you "
     "have connectivity."
 )
@@ -952,7 +952,7 @@ def read_attachment(payload):
 
 def ask(*, mode, question, module=None, resource=None, history=None, student=None,
         extra_resources=None, response_style="guided", attachment=None):
-    """Ask the DIT AI Learning Assistant a question.
+    """Ask the Biblion AI learning assistant a question.
 
     ``attachment`` is an optional (bytes, mime, name) image or PDF from
     read_attachment; Gemini reads it alongside the question. It is never stored.

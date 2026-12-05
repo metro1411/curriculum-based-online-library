@@ -1,4 +1,4 @@
-/* Smart DIT Learning Hub service worker.
+/* Biblion service worker.
    - Versioned CSS/JS (?v=hash) are served cache-first, so repeat visits on a
      slow connection load instantly; older versions are pruned automatically.
    - Page navigations always go to the network; if it is unreachable the
@@ -7,8 +7,8 @@
      cached, so nothing personal is left behind on a shared phone. */
 "use strict";
 
-var STATIC_CACHE = "smart-dit-static-v1";
-var OFFLINE_CACHE = "smart-dit-offline-v1";
+var STATIC_CACHE = "biblion-static-v1";
+var OFFLINE_CACHE = "biblion-offline-v1";
 var OFFLINE_URL = "/offline";
 
 self.addEventListener("install", function (event) {

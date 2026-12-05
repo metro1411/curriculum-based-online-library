@@ -404,7 +404,7 @@ def _stage_resource_file(upload_file):
 
 
 def _index_resource_text(resource, staged=None):
-    """Rebuild the chunks DIT AI retrieves: the file's text, or the title and
+    """Rebuild the chunks Biblion AI retrieves: the file's text, or the title and
     description for an external link."""
     ResourceChunk.query.filter_by(resource_id=resource.id).delete()
     if staged:

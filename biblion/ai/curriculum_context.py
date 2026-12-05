@@ -1,4 +1,4 @@
-"""Curriculum context for DIT AI.
+"""Curriculum context for Biblion AI.
 
 Builds what the assistant knows about a student's place in the DIT
 curriculum, retrieves structured curriculum and published prospectus text,

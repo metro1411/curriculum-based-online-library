@@ -13,7 +13,7 @@ if AI-assisted search over its contents is unavailable.
 
 import logging
 
-logger = logging.getLogger("smart_dit_archive.file_processing")
+logger = logging.getLogger("biblion.file_processing")
 
 MAX_EXTRACT_CHARS = 60_000   # cap extraction so a huge PDF can't stall a request
 CHUNK_SIZE = 900

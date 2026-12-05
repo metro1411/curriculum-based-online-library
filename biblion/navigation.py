@@ -60,7 +60,7 @@ _STUDENT = (
                 matches=("student.programmes", "student.levels", "student.semesters",
                          "student.modules", "student.module_resources", "student.resource_view"),
                 hint="Browse modules and resources"),
-        NavItem("DIT AI", "ai.assistant", "sparkles", matches=("ai.*",),
+        NavItem("Biblion AI", "ai.assistant", "sparkles", matches=("ai.*",),
                 hint="Explain, solve, quiz and revise"),
         NavItem("Announcements", "student.announcements_page", "megaphone",
                 hint="Updates from your lecturers", badge="unread_announcements"),

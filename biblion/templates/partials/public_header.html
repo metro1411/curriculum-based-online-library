@@ -2,8 +2,8 @@
 <header class="public-header">
   <div class="container public-header__inner">
     <a class="brand" href="{{ url_for('main.landing') }}">
-      <span class="brand__mark">{{ icons.icon('book-open', size=18) }}</span>
-      <span class="brand__text"><span>Smart DIT<span class="brand__long"> Learning Hub</span></span><small>Academic learning environment</small></span>
+      <span class="brand__mark">{{ icons.icon('biblion', size=20) }}</span>
+      <span class="brand__text"><span>{{ app_name }}</span><small>{{ institution.name }}</small></span>
     </a>
     <div class="public-header__actions">
       <button class="icon-button" type="button" data-theme-toggle aria-label="Switch colour theme">

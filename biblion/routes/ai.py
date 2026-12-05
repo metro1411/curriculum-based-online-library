@@ -1,7 +1,7 @@
 """
 routes/ai.py
 ------------
-The DIT AI Learning Assistant: chat page, the AJAX "ask" endpoint, and
+The Biblion AI learning assistant: chat page, the AJAX "ask" endpoint, and
 conversation history management. All heavy lifting (retrieval + Gemini
 call + fallback) lives in ai_engine.py; this module wires it to the
 student's session and the database.

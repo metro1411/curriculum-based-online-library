@@ -3,7 +3,7 @@
 {% block title %}Ask a lecturer privately | {{ app_name }}{% endblock %}
 {% block content %}
 <div class="container fade-in">
-  <div class="page-header page-header--split"><div><span class="page-header__eyebrow">Private support</span><h1>Ask your lecturer</h1><p>Send an academic question without showing your identity.</p></div><a class="btn btn-secondary" href="{{ url_for('ai.assistant') }}">Ask DIT AI</a></div>
+  <div class="page-header page-header--split"><div><span class="page-header__eyebrow">Private support</span><h1>Ask your lecturer</h1><p>Send an academic question without showing your identity.</p></div><a class="btn btn-secondary" href="{{ url_for('ai.assistant') }}">Ask {{ ai_name }}</a></div>
   <div class="question-layout">
     <section class="card card-pad question-composer">
       <div class="privacy-banner">{{ icons.icon('shield-check', size=18) }} <div><strong>Your identity stays hidden</strong><span>The lecturer sees only a question reference.</span></div></div>

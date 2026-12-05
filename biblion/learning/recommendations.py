@@ -16,7 +16,7 @@ from biblion.models import LearningEvent, Resource, ResourceView, Topic, utcnow_
 
 WINDOW_DAYS = 14
 EVIDENCE_NOTE = (
-    "Based only on your recorded study activity in Smart DIT (resource study, downloads, "
+    "Based only on your recorded study activity in Biblion (resource study, downloads, "
     "questions and topic study). It does not reflect marks or assessment results."
 )
 

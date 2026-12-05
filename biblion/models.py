@@ -1,7 +1,7 @@
 """
 models.py
 ---------
-SQLAlchemy models for Smart DIT Online Archive.
+SQLAlchemy models for Biblion.
 
 Curriculum hierarchy (mirrors the DIT / NTA academic structure):
 
@@ -23,7 +23,7 @@ Curriculum / prospectus backbone (see docs/CURRICULUM_ARCHITECTURE.md):
     ResourceChunk   extracted text chunks used by the lightweight RAG engine
     ResourceView    "recently viewed" tracking
     Download        "recently downloaded" tracking
-    AIConversation  a saved chat thread with the DIT AI Learning Assistant
+    AIConversation  a saved chat thread with the Biblion AI learning assistant
     AIMessage       one message (user or assistant) inside a conversation
 """
 

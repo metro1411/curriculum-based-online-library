@@ -7,8 +7,8 @@
   var theme = null;
   var sidebar = null;
   try {
-    theme = window.localStorage.getItem("smart-dit-theme");
-    sidebar = window.localStorage.getItem("smart-dit-sidebar");
+    theme = window.localStorage.getItem("biblion-theme");
+    sidebar = window.localStorage.getItem("biblion-sidebar");
   } catch (error) { /* storage unavailable: fall back to defaults */ }
   if (theme !== "dark" && theme !== "light") {
     theme = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";

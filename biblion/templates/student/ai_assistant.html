@@ -2,7 +2,7 @@
 {% import "partials/icons.html" as icons %}
 {% macro answer_feedback(message_id) -%}
 <div class="ai-feedback" data-ai-feedback data-message-id="{{ message_id }}">
-  <div class="ai-feedback__prompt"><strong>Rate this answer</strong><span>Your feedback helps DIT AI improve.</span></div>
+  <div class="ai-feedback__prompt"><strong>Rate this answer</strong><span>Your feedback helps {{ ai_name }} improve.</span></div>
   <div class="ai-feedback__actions">
     <button type="button" data-rating="5" aria-label="This answer was helpful">{{ icons.icon('thumbs-up', size=13) }} Helpful</button>
     <button type="button" data-rating="3" aria-label="This answer was partly helpful">Partly helpful</button>
@@ -25,7 +25,7 @@
   </span>
 </a>
 {%- endmacro %}
-{% block title %}DIT AI | {{ app_name }}{% endblock %}
+{% block title %}{{ ai_name }} | {{ app_name }}{% endblock %}
 {% block content %}
 <div class="container ai-page fade-in">
   <div class="ai-shell ai-shell--assistant" data-ai-root
@@ -60,7 +60,7 @@
 
     <section class="ai-main">
       <header class="ai-chat-header">
-        <div><span class="ai-chat-header__eyebrow">DIT AI Learning Assistant</span><h1 data-chat-title>{{ active_conversation.title if active_conversation else 'New learning conversation' }}</h1></div>
+        <div><span class="ai-chat-header__eyebrow">{{ ai_name }} learning assistant</span><h1 data-chat-title>{{ active_conversation.title if active_conversation else 'New learning conversation' }}</h1></div>
         <div class="ai-chat-header__actions">
           {% if active_conversation %}<button type="button" class="btn btn-ghost btn-sm" data-rename-conversation="{{ active_conversation.id }}" data-title="{{ active_conversation.title }}">{{ icons.icon('edit', size=14) }} Rename</button>{% endif %}
           <span class="ai-trust-pill">{{ icons.icon('shield-check', size=13) }} Module-grounded</span>
@@ -77,7 +77,7 @@
         {% for key, label in modes.items() if key != 'ask_resource' or selected_resource %}<button type="button" class="mode-pill {{ 'active' if key == selected_mode }}" data-mode-pill="{{ key }}">{{ label }}</button>{% endfor %}
       </div>
 
-      <div class="ai-curriculum-strip" aria-label="Curriculum context used by DIT AI">
+      <div class="ai-curriculum-strip" aria-label="Curriculum context used by {{ ai_name }}">
         {{ icons.icon('layers', size=14) }}
         {% if curriculum.programme %}<span><strong>{{ curriculum.programme }}</strong> · {{ curriculum.level or 'Level not set' }} · {{ curriculum.semester or 'Semester not set' }}{% if curriculum.academic_year %} · {{ curriculum.academic_year }}{% endif %}</span>{% else %}<span>Your programme and semester are not set yet, so answers cannot be matched to your DIT curriculum.</span>{% endif %}
         <span class="ai-curriculum-strip__modules">{{ curriculum.modules|length }} {{ 'registered' if curriculum.modules_from_registration else 'current' }} module{{ '' if curriculum.modules|length == 1 else 's' }}</span>
@@ -110,11 +110,11 @@
       <div class="ai-followups" data-followups hidden><span>Continue learning</span><div data-followup-list></div></div>
       <form class="chat-input-row" data-chat-form>
         <div class="chat-attachment" data-chat-attachment hidden>{{ icons.icon('paperclip', size=14) }}<span data-chat-attachment-name></span><button type="button" data-chat-attachment-clear aria-label="Remove attachment">×</button></div>
-        <textarea class="form-textarea" data-chat-input rows="1" placeholder="Message DIT AI…"></textarea>
+        <textarea class="form-textarea" data-chat-input rows="1" placeholder="Message {{ ai_name }}…"></textarea>
         <input type="file" data-chat-attach accept="image/png,image/jpeg,image/webp,application/pdf" hidden>
         <div class="chat-composer__footer"><span>Enter to send · Shift + Enter for a new line</span><div class="chat-composer__actions"><button type="button" class="btn btn-ghost btn-icon" data-chat-attach-button aria-label="Attach an image or PDF" title="Attach an image or PDF (8 MB max)">{{ icons.icon('paperclip', size=18) }}</button><button type="submit" class="btn btn-primary btn-icon" data-chat-send aria-label="Send message">{{ icons.icon('send', size=18) }}</button></div></div>
       </form>
-      <p class="ai-disclosure">DIT AI answers from lecturer materials first, then the live DIT prospectus, then general knowledge, and labels every answer. Attached files are read once and not stored.</p>
+      <p class="ai-disclosure">{{ ai_name }} answers from lecturer materials first, then the live {{ institution.short_name }} prospectus, then general knowledge, and labels every answer. Attached files are read once and not stored.</p>
       {% else %}
       <div class="card ai-disabled-panel"><span class="ai-empty-state__mark">{{ icons.icon('sparkles', size=26) }}</span><h2>AI learning assistant</h2><p>Your guided, module-aware learning space.</p><p><strong>AI assistance will be available when the AI service is connected.</strong></p><p class="text-muted text-small">Add a <code>GEMINI_API_KEY</code> to the application environment and restart the app to activate chat.</p></div>
       {% endif %}

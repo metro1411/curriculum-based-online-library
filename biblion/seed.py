@@ -25,7 +25,7 @@ from biblion.files.extract import process_resource_text
 from biblion.config import RESOURCE_UPLOAD_DIR
 from biblion.files.storage import upload_local_file
 
-logger = logging.getLogger("smart_dit_archive.seed")
+logger = logging.getLogger("biblion.seed")
 
 STUDENT_EMAIL = "student@dit.ac.tz"
 LECTURER_EMAIL = "lecturer@dit.ac.tz"
@@ -363,7 +363,7 @@ def _write_pptx_file(original_name, title, slides):
     title_slide = prs.slides.add_slide(prs.slide_layouts[0])
     title_slide.shapes.title.text = _clean_presentation_text(title)
     if len(title_slide.placeholders) > 1:
-        title_slide.placeholders[1].text = "Smart DIT Learning Hub"
+        title_slide.placeholders[1].text = "Biblion"
 
     for heading, bullets in slides:
         slide = prs.slides.add_slide(prs.slide_layouts[1])
@@ -423,8 +423,8 @@ def _add_resource(module, title, description, resource_type, lecturer, verified,
     return resource
 
 
-_DISCLAIMER_MD = "\n\n> **Learning resource.** Prepared for independent study within Smart DIT Learning Hub.\n"
-_DISCLAIMER_PLAIN = "\n\nLearning resource. Prepared for independent study within Smart DIT Learning Hub."
+_DISCLAIMER_MD = "\n\n> **Learning resource.** Prepared for independent study within Biblion.\n"
+_DISCLAIMER_PLAIN = "\n\nLearning resource. Prepared for independent study within Biblion."
 
 
 def _seed_foundation_resources(modules_by_name, lecturer):

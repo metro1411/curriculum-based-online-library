@@ -1,7 +1,7 @@
 """SOMA integration boundary.
 
 SOMA is DIT's authoritative system for official student and registration
-records. Smart DIT Learning Hub must never replace it or write to it.
+records. Biblion must never replace it or write to it.
 
 IMPORTANT: no official SOMA API specification has been provided to this
 project. This module therefore defines only:

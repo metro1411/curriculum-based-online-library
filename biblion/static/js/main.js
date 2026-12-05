@@ -207,7 +207,7 @@
         var collapse = root.getAttribute("data-sidebar") !== "collapsed";
         if (collapse) root.setAttribute("data-sidebar", "collapsed");
         else root.removeAttribute("data-sidebar");
-        storeSetting("smart-dit-sidebar", collapse ? "collapsed" : "expanded");
+        storeSetting("biblion-sidebar", collapse ? "collapsed" : "expanded");
         syncCollapsed();
       });
     }
@@ -271,7 +271,7 @@
       });
       var meta = document.querySelector('meta[name="theme-color"]');
       if (meta) meta.setAttribute("content", theme === "dark" ? "#0d1b19" : "#0f766e");
-      if (persist) storeSetting("smart-dit-theme", theme);
+      if (persist) storeSetting("biblion-theme", theme);
     }
     apply(root.getAttribute("data-theme") === "dark" ? "dark" : "light", false);
     document.querySelectorAll("[data-theme-toggle]").forEach(function (button) {
@@ -551,7 +551,7 @@
     }
     function feedbackControls(messageId) {
       return '<div class="ai-feedback" data-ai-feedback data-message-id="' + messageId + '">' +
-        '<div class="ai-feedback__prompt"><strong>Rate this answer</strong><span>Your feedback helps DIT AI improve.</span></div>' +
+        '<div class="ai-feedback__prompt"><strong>Rate this answer</strong><span>Your feedback helps Biblion AI improve.</span></div>' +
         '<div class="ai-feedback__actions"><button type="button" data-rating="5">Helpful</button>' +
         '<button type="button" data-rating="3">Partly helpful</button>' +
         '<button type="button" data-report-toggle>Report incorrect answer</button></div>' +
@@ -766,7 +766,7 @@
     if (input) { input.addEventListener("input", resizeInput); input.addEventListener("keydown", function (event) { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); form.requestSubmit(); } }); resizeInput(); }
     if (moduleSelect) moduleSelect.addEventListener("change", function () { state.moduleId = moduleSelect.value || null; });
     if (styleSelect) styleSelect.addEventListener("change", function () { state.responseStyle = styleSelect.value || "guided"; });
-    root.querySelectorAll("[data-mode-pill]").forEach(function (pill) { pill.addEventListener("click", function () { root.querySelectorAll("[data-mode-pill]").forEach(function (item) { item.classList.remove("active"); }); pill.classList.add("active"); state.mode = pill.dataset.modePill; input.placeholder = "Ask DIT AI to " + pill.textContent.toLowerCase() + "…"; input.focus(); }); });
+    root.querySelectorAll("[data-mode-pill]").forEach(function (pill) { pill.addEventListener("click", function () { root.querySelectorAll("[data-mode-pill]").forEach(function (item) { item.classList.remove("active"); }); pill.classList.add("active"); state.mode = pill.dataset.modePill; input.placeholder = "Ask Biblion AI to " + pill.textContent.toLowerCase() + "…"; input.focus(); }); });
     var search = root.querySelector("[data-conversation-search]"); if (search) search.addEventListener("input", function () { var value = search.value.trim().toLowerCase(); root.querySelectorAll("[data-conversation-row]").forEach(function (row) { row.hidden = !!value && !row.dataset.conversationTitle.includes(value); }); });
     scrollToBottom();
   }
