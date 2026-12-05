@@ -6,14 +6,13 @@
   <div class="page-header dashboard-hero">
     <span class="page-header__eyebrow">Your learning workspace</span>
     <h1>Welcome back, {{ current_user.full_name.split(' ')[0] }}.</h1>
-    <p>Pick up where you left off, protect your focus, and turn every study session into progress.</p>
     <div class="context-pills">
       {% if current_user.programme %}<span class="context-pill">{{ icons.icon('bookmark', size=13) }} {{ current_user.programme.name }}</span>{% endif %}
       {% if current_user.nta_level %}<span class="context-pill">{{ icons.icon('layers', size=13) }} {{ current_user.nta_level.display_label }}</span>{% endif %}
       {% if current_user.semester %}<span class="context-pill">{{ icons.icon('folder', size=13) }} {{ current_user.semester.label }}</span>{% endif %}
     </div>
     <div class="hero-actions">
-      <a href="{{ url_for('student.departments') }}" class="btn btn-primary btn-lg">{{ icons.icon('grid', size=18) }} Explore learning library</a>
+      <a href="{{ url_for('student.departments') }}" class="btn btn-primary btn-lg">{{ icons.icon('grid', size=18) }} Browse the library</a>
       <a href="{{ url_for('ai.assistant') }}" class="btn btn-secondary btn-lg">{{ icons.icon('sparkles', size=18) }} Ask {{ ai_name }}</a>
       <button type="button" class="btn btn-ghost btn-lg" data-open-palette>{{ icons.icon('search', size=18) }} Search <kbd>Ctrl K</kbd></button>
     </div>
@@ -27,10 +26,10 @@
       {% for module in curriculum.modules %}
       <a class="mini-resource" href="{{ url_for('student.module_resources', module_id=module.id) }}"><span class="mini-resource__icon">{{ icons.icon('book-open', size=16) }}</span><div><div class="mini-resource__title">{{ module.name }}</div><div class="mini-resource__meta">{{ module.code or 'Code pending' }} · {{ module.type_label }}{% if module.credits_label %} · {{ module.credits_label }} credits{% endif %} · {{ module_resource_counts.get(module.id, 0) }} lecturer resource{{ '' if module_resource_counts.get(module.id, 0) == 1 else 's' }}</div></div>{{ icons.icon('arrow-right', size=15) }}</a>
       {% else %}<div class="empty-state empty-state--compact"><p>No modules are linked to your academic context yet.</p></div>{% endfor %}
-      {% if curriculum.includes_legacy_modules %}<p class="form-hint">Some module records have not yet been verified against the official DIT prospectus.</p>{% endif %}
+      {% if curriculum.includes_legacy_modules %}<p class="form-hint">Some module records have not yet been checked against the official prospectus.</p>{% endif %}
     </article>
     <article class="card card-pad">
-      <div class="section-header"><div><span class="section-kicker">Academic fitness</span><h2>{{ icons.icon('bar-chart', size=18) }} Study recommendations</h2></div></div>
+      <div class="section-header"><div><span class="section-kicker">Where to focus</span><h2>{{ icons.icon('bar-chart', size=18) }} Study recommendations</h2></div></div>
       {% for item in curriculum_recommendations %}
       <div class="recommendation">
         <p>{{ item.message }}</p>
@@ -52,7 +51,7 @@
 
   <section class="dashboard-grid dashboard-grid--priority dashboard-grid--streak">
     <article class="card card-pad streak-card"><div><span class="section-kicker">Verified learning momentum</span><h2><span class="streak-flame">{{ icons.icon('flame', size=20) }}</span>{{ profile_summary.current_streak }} day streak</h2><p>A day counts after a genuine academic question or 10 active minutes with a learning resource. Idle and background tabs do not count.</p></div><a class="btn btn-secondary btn-sm" href="{{ url_for('profile.settings') }}">View goals & profile</a></article>
-    <article class="card card-pad achievement-card"><span class="section-kicker">Personal achievements</span>{% if profile_summary.achievements %}<div class="achievement-list">{% for achievement in profile_summary.achievements[:3] %}<div><strong>{{ achievement.title }}</strong><small>{{ achievement.detail }}</small></div>{% endfor %}</div>{% else %}<p>Begin studying to unlock your first private learning achievement.</p>{% endif %}</article>
+    <article class="card card-pad achievement-card"><span class="section-kicker">Personal achievements</span>{% if profile_summary.achievements %}<div class="achievement-list">{% for achievement in profile_summary.achievements[:3] %}<div><strong>{{ achievement.title }}</strong><small>{{ achievement.detail }}</small></div>{% endfor %}</div>{% else %}<p>Study a resource to earn your first achievement.</p>{% endif %}</article>
   </section>
 
   {% if latest_announcements %}
@@ -66,24 +65,24 @@
 
   <section class="dashboard-grid dashboard-grid--priority">
     <article class="card card-pad dashboard-feature-card">
-      <div class="section-header"><div><span class="section-kicker">Resume with intent</span><h2>{{ icons.icon('clock', size=18) }} Continue learning</h2></div><a href="{{ url_for('student.learning_insights') }}" class="text-link">Insights {{ icons.icon('arrow-right', size=13) }}</a></div>
+      <div class="section-header"><div><span class="section-kicker">Recently opened</span><h2>{{ icons.icon('clock', size=18) }} Continue learning</h2></div><a href="{{ url_for('student.learning_insights') }}" class="text-link">Insights {{ icons.icon('arrow-right', size=13) }}</a></div>
       {% if continue_learning %}
         {% for view in continue_learning %}
-        <a class="mini-resource" href="{{ url_for('student.resource_view', resource_id=view.resource.id) }}"><span class="mini-resource__icon">{{ icons.icon('file-text', size=17) }}</span><div><div class="mini-resource__title">{{ view.resource.title }}</div><div class="mini-resource__meta">{{ view.resource.module.name }} · Ready for your next focused session</div></div>{{ icons.icon('arrow-right', size=15) }}</a>
+        <a class="mini-resource" href="{{ url_for('student.resource_view', resource_id=view.resource.id) }}"><span class="mini-resource__icon">{{ icons.icon('file-text', size=17) }}</span><div><div class="mini-resource__title">{{ view.resource.title }}</div><div class="mini-resource__meta">{{ view.resource.module.name }}</div></div>{{ icons.icon('arrow-right', size=15) }}</a>
         {% endfor %}
       {% else %}
-        <div class="empty-state empty-state--compact"><span class="empty-state__icon">{{ icons.icon('book-open', size=27) }}</span><h3>Start your first learning path</h3><p>Open a module resource and it will appear here for easy continuation.</p><a href="{{ url_for('student.departments') }}" class="btn btn-secondary btn-sm">Explore modules</a></div>
+        <div class="empty-state empty-state--compact"><span class="empty-state__icon">{{ icons.icon('book-open', size=27) }}</span><h3>Nothing opened yet</h3><p>Resources you open appear here.</p><a href="{{ url_for('student.departments') }}" class="btn btn-secondary btn-sm">Explore modules</a></div>
       {% endif %}
     </article>
 
     <article class="card card-pad">
-      <div class="section-header"><div><span class="section-kicker">Keep close</span><h2>{{ icons.icon('bookmark', size=18) }} Saved for review</h2></div></div>
+      <div class="section-header"><div><span class="section-kicker">Revision shelf</span><h2>{{ icons.icon('bookmark', size=18) }} Saved for review</h2></div></div>
       {% if saved_resources %}
         {% for resource in saved_resources %}
         <a class="mini-resource" href="{{ url_for('student.resource_view', resource_id=resource.id) }}"><span class="mini-resource__icon">{{ icons.icon('bookmark', size=16) }}</span><div><div class="mini-resource__title">{{ resource.title }}</div><div class="mini-resource__meta">{{ resource.module.name }} · {{ resource.type_label }}</div></div></a>
         {% endfor %}
       {% else %}
-        <div class="empty-state empty-state--compact"><p>Save useful notes, guides, and references to build a personal revision shelf.</p></div>
+        <div class="empty-state empty-state--compact"><p>Use <em>Save for later</em> on a resource to keep it here.</p></div>
       {% endif %}
     </article>
 
@@ -94,18 +93,18 @@
         <a class="mini-resource" href="{{ url_for('student.resource_view', resource_id=download.resource.id) }}"><span class="mini-resource__icon">{{ icons.icon('download', size=16) }}</span><div><div class="mini-resource__title">{{ download.resource.title }}</div><div class="mini-resource__meta">{{ download.resource.module.name }} · {{ download.downloaded_at.strftime('%d %b %Y') }}</div></div></a>
         {% endfor %}
       {% else %}
-        <div class="empty-state empty-state--compact"><p>Downloads appear here once you save a copy for offline study.</p></div>
+        <div class="empty-state empty-state--compact"><p>Files you download appear here.</p></div>
       {% endif %}
     </article>
 
     <article class="card card-pad">
-      <div class="section-header"><div><span class="section-kicker">Recommended next</span><h2>{{ icons.icon('sparkles', size=18) }} Continue building</h2></div></div>
+      <div class="section-header"><div><span class="section-kicker">Recommended next</span><h2>{{ icons.icon('sparkles', size=18) }} Suggested resources</h2></div></div>
       {% if recommended %}
         {% for item in recommended %}
         <a class="mini-resource" href="{{ url_for('student.resource_view', resource_id=item.resource.id) }}"><span class="mini-resource__icon">{{ icons.icon('shield-check', size=16) }}</span><div><div class="mini-resource__title">{{ item.resource.title }}</div><div class="mini-resource__meta">{{ item.module.name }} · {{ item.reason }}</div></div></a>
         {% endfor %}
       {% else %}
-        <div class="empty-state empty-state--compact"><p>New verified materials and helpful next resources will appear here.</p></div>
+        <div class="empty-state empty-state--compact"><p>New verified materials for your modules appear here.</p></div>
       {% endif %}
     </article>
   </section>

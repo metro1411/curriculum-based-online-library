@@ -20,6 +20,9 @@ from biblion.extensions import db
 logger = logging.getLogger("biblion.database")
 
 RETRY_SECONDS = 20
+# After a connection failure while running, requests get the maintenance page
+# at once for this long instead of each waiting for the connect timeout.
+COOL_DOWN_SECONDS = 10
 # Errors that mean "the database is unreachable", not "the code is wrong".
 UNAVAILABLE_ERRORS = (OperationalError,)
 
@@ -37,11 +40,36 @@ def is_unavailable_error(error):
 
 
 def _state(app):
-    return app.extensions.setdefault("biblion_db", {"ready": False, "last_attempt": 0.0, "error": None})
+    return app.extensions.setdefault(
+        "biblion_db", {"ready": False, "last_attempt": 0.0, "error": None, "failed_at": None})
 
 
 def is_ready(app):
     return _state(app)["ready"]
+
+
+def mark_unavailable(app, error=None):
+    """Record a connection failure seen while serving a request."""
+    state = _state(app)
+    state["failed_at"] = time.monotonic()
+    state["error"] = type(error).__name__ if error is not None else state["error"]
+
+
+def mark_available(app):
+    _state(app)["failed_at"] = None
+
+
+def cooling_down(app):
+    """True shortly after a connection failure: skip the database and show maintenance."""
+    failed_at = _state(app)["failed_at"]
+    return failed_at is not None and time.monotonic() - failed_at < COOL_DOWN_SECONDS
+
+
+def status(app):
+    """Database state from what the app last saw, without touching the database."""
+    if not is_ready(app):
+        return "starting" if _state(app)["error"] is None else "unavailable"
+    return "unavailable" if cooling_down(app) else "ok"
 
 
 def ping():
@@ -72,12 +100,12 @@ def prepare(app, *, force=False):
                 db.create_all()
             except Exception as error:  # noqa: BLE001 - any failure here must not kill the process
                 db.session.rollback()
-                state["error"] = type(error).__name__
+                state.update(error=type(error).__name__, failed_at=time.monotonic())
                 logger.error("Database not reachable at start-up (%s); serving maintenance page and retrying.",
                              type(error).__name__)
                 return False
             _first_run_setup(app)
-        state.update(ready=True, error=None)
+        state.update(ready=True, error=None, failed_at=None)
         logger.info("Database ready.")
         return True
     finally:

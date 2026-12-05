@@ -1,12 +1,12 @@
 """Curriculum context for Biblion AI.
 
-Builds what the assistant knows about a student's place in the DIT
+Builds what the assistant knows about a user's place in the institution's
 curriculum, retrieves structured curriculum and published prospectus text,
 and classifies each question so answers are honestly labelled:
 
-    lecturer_content    a lecturer-approved DIT resource answers it
+    lecturer_content    a lecturer-approved resource answers it
     dit_curriculum      it matches structured curriculum / published prospectus
-    general_academic    related to the student's modules, but not in DIT material
+    general_academic    related to the user's modules, but not in institution material
     outside_curriculum  not identified as part of the student's current curriculum
 
 The goal is context, not restriction: every category is still answered.
@@ -14,7 +14,7 @@ Retrieval priority used by ai_engine (highest first):
 
     1. lecturer-approved resources for the selected/current module
     2. structured curriculum data (any live module or whole programme outline)
-    3. the live DIT prospectus text (rules, regulations, programme descriptions)
+    3. the live prospectus text (rules, regulations, programme descriptions)
     4. other approved resources in the student's current modules
     5. general knowledge (optionally web-grounded), always labelled
 """
@@ -23,37 +23,61 @@ from __future__ import annotations
 
 import math
 from collections import Counter
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
-CONTEXT_LABELS = {
-    "lecturer_content": "Lecturer-approved DIT learning content",
-    "dit_curriculum": "DIT curriculum information",
-    "general_academic": "General academic knowledge — related to your modules but not found in DIT materials",
-    "outside_curriculum": "General information — not identified as part of your current DIT curriculum.",
+_LABEL_TEMPLATES = {
+    "lecturer_content": "Lecturer-approved {short} learning content",
+    "dit_curriculum": "{short} curriculum information",
+    "general_academic": "General academic knowledge — related to your modules but not found in {short} materials",
+    "outside_curriculum": "General information — not identified as part of your current {short} curriculum.",
 }
 
-PROMPT_GUIDANCE = {
+_GUIDANCE_TEMPLATES = {
     "lecturer_content": (
-        "The question is covered by lecturer-approved DIT material. Base the answer on the "
-        "retrieved lecturer excerpts first and cite them."
+        "Lecturer-approved {short} material covers this. Base the answer on the lecturer excerpts first and "
+        "cite them."
     ),
     "dit_curriculum": (
-        "The question matches the student's structured DIT curriculum (module records or the "
-        "published prospectus) but no lecturer resource covers it in detail. You may state what "
-        "the curriculum records say, then teach the concept with general knowledge, clearly "
-        "separating the two."
+        "This matches the {short} curriculum records or prospectus, but no lecturer resource covers it in "
+        "detail. State what the records say, then teach the concept with general knowledge, keeping the two "
+        "clearly separate."
     ),
     "general_academic": (
-        "The question relates to the student's modules but is not covered by DIT material. "
-        "Answer helpfully with general academic knowledge and say plainly that it was not found "
-        "in the student's DIT lecturer materials."
+        "This relates to the user's modules but is not covered by {short} material. Answer with general "
+        "academic knowledge and say plainly that it was not found in {short} lecturer materials."
     ),
     "outside_curriculum": (
-        "The question was NOT identified as part of the student's current DIT curriculum. Still "
-        "answer it helpfully as general educational information, but do not present it as an "
-        "official DIT curriculum topic, and do not link it to a DIT module unless the student did."
+        "This was NOT identified as part of the user's current {short} curriculum. Answer helpfully as "
+        "general information; do not present it as a {short} curriculum topic or link it to a module unless "
+        "the user did."
     ),
 }
+
+
+class _InstitutionText(Mapping):
+    """Label text with the configured institution's short name filled in.
+
+    The keys (stored on AIMessage.context_label) never change; only the text
+    shown to people follows ``Config.INSTITUTION``.
+    """
+
+    def __init__(self, templates):
+        self._templates = templates
+
+    def __getitem__(self, key):
+        from biblion.ai.institution import institution
+        return self._templates[key].format(short=institution()["short_name"])
+
+    def __iter__(self):
+        return iter(self._templates)
+
+    def __len__(self):
+        return len(self._templates)
+
+
+CONTEXT_LABELS = _InstitutionText(_LABEL_TEMPLATES)
+PROMPT_GUIDANCE = _InstitutionText(_GUIDANCE_TEMPLATES)
 
 
 @dataclass
@@ -120,6 +144,28 @@ def build_context(student=None, module=None):
     return ctx
 
 
+def build_lecturer_context(lecturer, module=None):
+    """Teaching context: only the modules the lecturer is approved to teach."""
+    from biblion.models import LecturerAssignment
+    ctx = CurriculumContext(selected_module=module)
+    if lecturer is None or not getattr(lecturer, "is_lecturer", False):
+        return ctx
+    assignments = (LecturerAssignment.query.filter_by(lecturer_id=lecturer.id, status="approved")
+                   .order_by(LecturerAssignment.id).all())
+    ctx.modules = [a.module for a in assignments if a.module is not None and a.module.is_active]
+    department = getattr(lecturer, "department", None)
+    ctx.department = department.name if department else None
+    if module is not None and module in ctx.modules:
+        semester = module.semester
+        level = semester.nta_level if semester else None
+        programme = level.programme if level else None
+        ctx.programme = programme.name if programme else None
+        ctx.department = ctx.department or (programme.department.name if programme else None)
+        ctx.level = level.display_label if level else None
+        ctx.semester = semester.label if semester else None
+    return ctx
+
+
 def module_profile_text(module):
     """Structured curriculum facts for one module, as plain text."""
     from biblion.models import Topic
@@ -145,7 +191,9 @@ def module_profile_text(module):
         outcome = f" — {topic.learning_outcome}" if topic.learning_outcome else ""
         lines.append(f"Topic: {topic.title}{outcome}")
     if module.provenance == "legacy_seed":
-        lines.append("Note: this module record has not yet been verified against the official DIT prospectus.")
+        from biblion.ai.institution import institution
+        lines.append("Note: this module record has not yet been verified against the official "
+                     f"{institution()['short_name']} prospectus.")
     return "\n".join(lines)
 
 
@@ -165,7 +213,7 @@ def retrieve_curriculum(query_tokens, ctx, tokenize):
 
     The student's own modules are searched in full; every other live module
     in the prospectus is searched by name and code, so questions about any
-    DIT module can be answered from the record.
+    live module can be answered from the record.
     """
     from biblion.models import Module
 
@@ -186,12 +234,21 @@ def retrieve_curriculum(query_tokens, ctx, tokenize):
         score = len(overlap) + 1.5 * len(query & name_tokens)
         if ctx.selected_module is not None and module.id == ctx.selected_module.id:
             score *= 1.2
+        elif ctx.programme and _programme_name(module) == ctx.programme:
+            # Same programme as the user: a likelier meaning of a shared word.
+            score *= 1.1
         if not mine:
             score *= 0.8
         matches.append({"kind": "curriculum", "module": module, "text": module_profile_text(module),
                         "score": round(score, 2), "terms": len(overlap)})
     matches.sort(key=lambda item: item["score"], reverse=True)
     return matches[:4]
+
+
+def _programme_name(module):
+    semester = getattr(module, "semester", None)
+    level = semester.nta_level if semester is not None else None
+    return level.programme.name if level is not None and level.programme is not None else None
 
 
 # Words shared by most programme names; they cannot identify one programme.
@@ -333,6 +390,8 @@ def classify(query_tokens, ctx, retrieved, tokenize):
     """Return one of CONTEXT_LABELS keys. Pure function of the evidence."""
     if retrieved.get("has_good_match"):
         return "lecturer_content"
+    if retrieved.get("code_matches"):
+        return "dit_curriculum"
     curriculum = retrieved.get("curriculum_matches") or []
     prospectus = retrieved.get("prospectus_matches") or []
     if retrieved.get("programme_matches"):

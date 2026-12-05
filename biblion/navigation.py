@@ -78,13 +78,16 @@ _STUDENT = (
 
 _LECTURER = (
     NavSection("Teach", (
-        NavItem("Dashboard", "lecturer.dashboard", "home", hint="Engagement for your module"),
-        NavItem("Module workspace", "lecturer.workspace", "layers",
-                matches=("lecturer.module_content",), hint="Claim modules and manage topics"),
-        NavItem("Upload resource", "lecturer.upload_departments", "upload",
-                matches=("lecturer.upload_*",), hint="Publish a new learning resource"),
-        NavItem("Manage resources", "lecturer.manage_resources", "folder",
-                matches=("lecturer.edit_resource",), hint="Edit, verify or remove resources"),
+        NavItem("My modules", "lecturer.dashboard", "home",
+                matches=("lecturer.workspace", "lecturer.module_*"),
+                hint="Your modules, claims and module workspaces"),
+        NavItem("Upload resource", "lecturer.upload", "upload",
+                matches=("lecturer.upload_*",), hint="Add a file or link to a module you teach"),
+        NavItem("Resources", "lecturer.manage_resources", "folder",
+                matches=("lecturer.edit_resource", "lecturer.resource_*"),
+                hint="Publish, hide, edit or delete your resources"),
+        NavItem("Biblion AI", "ai.assistant", "sparkles", matches=("ai.*",),
+                hint="Lesson plans, objectives and assessments"),
     )),
     NavSection("Students", (
         NavItem("Announcements", "lecturer.announcements_page", "megaphone",
@@ -97,17 +100,17 @@ _LECTURER = (
 
 _DEPARTMENT_HEAD = (
     NavSection("Department", (
-        NavItem("Overview", "department.dashboard", "home", hint="Department health at a glance"),
+        NavItem("Overview", "department.dashboard", "home", hint="Approvals waiting and department health"),
         NavItem("Curriculum", "department.curriculum", "layers",
-                matches=("department.edit_module",), hint="Academic years and modules"),
+                matches=("department.edit_module",), hint="Find, add, edit or archive modules"),
+        NavItem("Lecturers", "department.lecturers", "users",
+                matches=("department.lecturer_requests",), hint="Registrations and access"),
+        NavItem("Module claims", "department.module_claims", "check-circle",
+                hint="Approve who teaches each module"),
         NavItem("Students", "department.students", "award",
                 matches=("department.student_*",), hint="Placement and registered modules"),
-        NavItem("Lecturers", "department.lecturers", "users",
-                matches=("department.lecturer_requests",), hint="Verification and access"),
-        NavItem("Module claims", "department.module_claims", "check-circle",
-                hint="Approve teaching assignments"),
         NavItem("Audit log", "department.audit_log", "shield-check",
-                hint="Sensitive actions history"),
+                hint="Who changed what, and when"),
     )),
     _ACCOUNT,
 )
@@ -115,12 +118,14 @@ _DEPARTMENT_HEAD = (
 
 _ADMIN = (
     NavSection("Curriculum", (
-        NavItem("Overview", "admin.dashboard", "home", hint="Live prospectus and SOMA status"),
+        NavItem("Overview", "admin.dashboard", "home", hint="Live prospectus, departments and duplicates"),
         NavItem("Prospectus", "admin.prospectus", "upload",
                 matches=("admin.prospectus_*",), hint="Upload the prospectus for every department"),
         NavItem("Students", "admin.students", "award",
                 matches=("admin.student_*",), hint="Placement and registered modules"),
-        NavItem("Audit log", "admin.audit_log", "shield-check", hint="Curriculum and role changes"),
+        NavItem("Audit log", "admin.audit_log", "shield-check", hint="Every change in every department"),
+        NavItem("Integrations", "integrations.index", "link", matches=("integrations.*",),
+                hint="API keys and webhooks for other systems"),
     )),
     _ACCOUNT,
 )

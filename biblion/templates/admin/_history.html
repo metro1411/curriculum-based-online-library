@@ -1,0 +1,25 @@
+{% import "partials/icons.html" as icons %}
+<div class="gov-table-card gov-table-card--flat">
+  <table class="gov-table">
+    <thead><tr><th>Prospectus</th><th>Status</th><th>Uploaded</th><th><span class="sr-only">Actions</span></th></tr></thead>
+    <tbody>
+    {% for version in versions %}
+    {% set is_live = live and version.id == live.id %}
+    <tr>
+      <td data-label="Prospectus"><strong>{{ version.label }}</strong><small>{{ version.academic_year_label }}{% if version.undone_at %} · undone {{ version.undone_at.strftime('%d %b %Y') }}{% endif %}</small></td>
+      <td data-label="Status"><span class="status-chip status-chip--{{ 'success' if is_live else 'muted' }}">{% if is_live %}<span class="status-dot"></span>Live{% else %}{{ version.status_label }}{% endif %}</span></td>
+      <td data-label="Uploaded">{{ version.created_at.strftime('%d %b %Y, %H:%M') }}<small>{{ version.created_by.full_name if version.created_by else 'System' }}</small></td>
+      <td class="gov-table__actions">
+        <a class="btn btn-ghost btn-sm" href="{{ url_for('admin.prospectus_result', version_id=version.id) }}">{{ 'Problems' if version.status == 'failed' else 'Report' }}</a>
+        {% if version.prospectus_document %}<a class="btn btn-ghost btn-sm" href="{{ url_for('admin.prospectus_file', version_id=version.id) }}" aria-label="Download file">{{ icons.icon('download', size=14) }}</a>{% endif %}
+        {% if is_live and version.undo_journal_json %}
+        <form method="POST" action="{{ url_for('admin.prospectus_undo') }}" data-gov-confirm="Undo “{{ version.label }}”? The prospectus before it becomes live again." data-gov-confirm-title="Undo publish"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ request.path }}"><button class="btn btn-ghost-danger btn-sm">Undo</button></form>
+        {% endif %}
+      </td>
+    </tr>
+    {% else %}
+    <tr><td colspan="4"><p class="gov-empty-line">No uploads yet.</p></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>

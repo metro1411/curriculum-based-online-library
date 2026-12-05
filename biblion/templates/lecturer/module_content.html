@@ -1,209 +1,271 @@
 {% extends "base.html" %}
 {% import "partials/icons.html" as icons %}
-{% block title %}Manage {{ module.name }} | {{ app_name }}{% endblock %}
+{% import "lecturer/_macros.html" as lw with context %}
+{% block title %}{{ module.code or module.name }} workspace | {{ app_name }}{% endblock %}
 {% block content %}
-<div class="container fade-in">
-  <div class="module-banner module-banner--teaching">
-    <div>
-      <div class="context-pills">
-        <span class="badge badge-teal">{{ module.code or 'Code pending' }}</span>
+{% set here = url_for('lecturer.module_content', module_id=module.id) %}
+<div class="container fade-in lw">
+  <header class="lw-banner">
+    <div class="lw-banner__text">
+      <div class="lw-module__tags">
+        {% if module.code %}<span class="module-code">{{ module.code }}</span>{% endif %}
         <span class="badge badge-neutral">{{ module.type_label }}</span>
+        {% if not module.is_published %}<span class="badge badge-warning">Not published</span>{% endif %}
       </div>
       <h1>{{ module.name }}</h1>
-      <p>{{ module.academic_year.label if module.academic_year else 'Legacy curriculum' }} · {{ module.semester.nta_level.label }} · {{ module.semester.label }}</p>
+      <p>{{ lw.module_meta(module) }}</p>
     </div>
     <div class="hero-actions">
-      <a class="btn btn-secondary" href="{{ url_for('lecturer.module_students', module_id=module.id) }}">{{ icons.icon('users', size=16) }} Students &amp; insights</a>
-      <a class="btn btn-secondary" href="{{ url_for('lecturer.questions', module_id=module.id) }}">{{ icons.icon('help-circle', size=16) }} Questions</a>
-      <a class="btn btn-secondary" href="{{ url_for('lecturer.dashboard') }}">{{ icons.icon('arrow-left', size=16) }} Dashboard</a>
+      <a class="btn btn-secondary btn-sm" href="{{ url_for('ai.assistant', module_id=module.id) }}">{{ icons.icon('sparkles', size=15) }} Ask {{ ai_name }}</a>
+      <a class="btn btn-secondary btn-sm" href="{{ url_for('lecturer.module_insights', module_id=module.id) }}">{{ icons.icon('bar-chart', size=15) }} Insights</a>
     </div>
-  </div>
+  </header>
 
-  <div class="content-layout content-layout--wide">
-    <section class="card card-pad content-layout__primary">
-      <div class="section-header">
-        <div><span class="section-kicker">Selected module plan</span><h2>Topics for {{ module.code or module.name }}</h2><p class="section-desc">Topics created here belong only to {{ module.name }}. Published topics appear for eligible students inside this module.</p></div>
-        <span class="badge badge-teal">{{ topics|length }}</span>
-      </div>
+  <nav class="lw-tabs" aria-label="Module workspace" data-tabs>
+    <a href="#resources" data-tab="resources">{{ icons.icon('folder', size=15) }} Resources <span class="lw-pill lw-pill--muted">{{ stats.resources }}</span></a>
+    <a href="#upload" data-tab="upload">{{ icons.icon('upload', size=15) }} Upload</a>
+    <a href="#topics" data-tab="topics">{{ icons.icon('layers', size=15) }} Topics <span class="lw-pill lw-pill--muted">{{ stats.topics }}</span></a>
+    <a href="#questions" data-tab="questions">{{ icons.icon('help-circle', size=15) }} Questions{% if stats.questions %} <span class="lw-pill">{{ stats.questions }}</span>{% endif %}</a>
+    <a href="#announcements" data-tab="announcements">{{ icons.icon('megaphone', size=15) }} Announcements</a>
+    <a href="#students" data-tab="students">{{ icons.icon('users', size=15) }} Students <span class="lw-pill lw-pill--muted">{{ stats.students }}</span></a>
+  </nav>
 
-      <details class="topic-create-panel" open>
-        <summary>{{ icons.icon('plus', size=16) }} Add topic</summary>
-        <form method="POST" class="topic-form">
+  {# ---------------- Resources ---------------- #}
+  <section class="card card-pad lw-panel" id="resources" data-panel>
+    <div class="section-header">
+      <div><h2>Resources</h2><p class="section-desc">{{ stats.resources }} in this module{{ ', ' ~ stats.hidden ~ ' hidden from students' if stats.hidden }}.</p></div>
+      <a class="btn btn-primary btn-sm" href="#upload" data-tab-link="upload">{{ icons.icon('upload', size=14) }} Upload</a>
+    </div>
+    {% if resources %}
+    {% if resources|length > 6 %}
+    <label class="sr-only" for="resource-filter">Filter resources</label>
+    <input class="form-input lw-filter" id="resource-filter" type="search" placeholder="Filter by title, type or topic" data-filter-list="#resource-list">
+    {% endif %}
+    <ul class="lw-list" id="resource-list">
+      {% for resource in resources %}{{ lw.resource_row(resource, here ~ '#resources') }}{% endfor %}
+    </ul>
+    {% else %}
+    <div class="empty-state empty-state--compact"><p>No resources yet. Upload notes, slides, videos or a link.</p><a class="btn btn-primary btn-sm" href="#upload" data-tab-link="upload">Upload the first one</a></div>
+    {% endif %}
+  </section>
+
+  {# ---------------- Upload ---------------- #}
+  <section class="card card-pad lw-panel" id="upload" data-panel>
+    <div class="section-header"><div><h2>Upload to {{ module.code or module.name }}</h2></div></div>
+    {% if can_upload %}
+    {{ lw.upload_form(url_for('lecturer.upload_form', module_id=module.id), resource_types, topics, next_url=here ~ '#resources') }}
+    {% else %}
+    <p class="notice notice--warning">This module's programme, level or semester is not live, so uploads are paused. Ask your Head of Department.</p>
+    {% endif %}
+  </section>
+
+  {# ---------------- Topics ---------------- #}
+  <section class="card card-pad lw-panel" id="topics" data-panel>
+    <div class="section-header">
+      <div><h2>Topics</h2><p class="section-desc">Visible topics appear to students in this order.</p></div>
+    </div>
+
+    <details class="topic-create-panel" {{ 'open' if not topics }}>
+      <summary>{{ icons.icon('plus', size=16) }} Add topic</summary>
+      <form method="POST" class="topic-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="topic">
+        <div class="form-grid form-grid--three">
+          <div class="form-group">
+            <label class="form-label" for="new-unit">Unit</label>
+            <input class="form-input" id="new-unit" name="unit_label" placeholder="Unit 5" maxlength="100">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="new-category">Category</label>
+            <select class="form-select" id="new-category" name="category" required>
+              {% for key, label in topic_categories %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="new-status">Status</label>
+            <select class="form-select" id="new-status" name="status">
+              <option value="planned">Planned</option>
+              <option value="currently_teaching">Currently teaching</option>
+              <option value="completed">Completed</option>
+              <option value="revision">Revision</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="new-title">Title</label>
+          <input class="form-input" id="new-title" name="title" maxlength="200" required placeholder="e.g. Frequency response">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="new-outcome">Learning objective</label>
+          <textarea class="form-textarea" id="new-outcome" name="learning_outcome" rows="2" maxlength="2000"></textarea>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="new-description">Description</label>
+          <textarea class="form-textarea" id="new-description" name="description" rows="2" maxlength="4000"></textarea>
+        </div>
+        <div class="topic-form__footer">
+          <label class="form-check"><input type="checkbox" name="is_published" checked> Visible to students</label>
+          <button class="btn btn-primary btn-sm">Add topic</button>
+        </div>
+      </form>
+    </details>
+
+    <div class="topic-editor-list">
+      {% for topic in topics %}
+      <article class="topic-editor-card topic-editor-card--{{ topic.category }} {{ 'topic-editor-card--archived' if not topic.is_published }}">
+        <div class="topic-editor-card__summary">
+          <span class="topic-order">{{ '%02d'|format(loop.index) }}</span>
+          <div class="topic-editor-card__body">
+            <div class="topic-editor-card__meta">
+              <span class="topic-category topic-category--{{ topic.category }}">{{ topic.category_label }}</span>
+              <span class="status-chip status-chip--{{ 'success' if topic.status == 'completed' else 'muted' }}">{{ topic.status|replace('_', ' ')|capitalize }}</span>
+              {% if not topic.is_published %}<span class="badge badge-neutral">Hidden</span>{% endif %}
+            </div>
+            <h3>{{ topic.unit_label ~ ' · ' if topic.unit_label }}{{ topic.title }}</h3>
+            {% if topic.description %}<p>{{ topic.description }}</p>{% endif %}
+            {% if topic.learning_outcome %}<p class="topic-editor-card__objective"><strong>Objective:</strong> {{ topic.learning_outcome }}</p>{% endif %}
+          </div>
+        </div>
+
+        <div class="topic-editor-card__actions">
+          <div class="topic-order-actions" aria-label="Reorder {{ topic.title }}">
+            <form method="POST" action="{{ url_for('lecturer.move_topic', module_id=module.id, topic_id=topic.id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="direction" value="up">
+              <button class="btn btn-ghost btn-icon" aria-label="Move {{ topic.title }} up" title="Move up" {{ 'disabled' if loop.first }}>{{ icons.icon('arrow-up', size=14) }}</button>
+            </form>
+            <form method="POST" action="{{ url_for('lecturer.move_topic', module_id=module.id, topic_id=topic.id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="direction" value="down">
+              <button class="btn btn-ghost btn-icon" aria-label="Move {{ topic.title }} down" title="Move down" {{ 'disabled' if loop.last }}>{{ icons.icon('arrow-down', size=14) }}</button>
+            </form>
+          </div>
+          <details class="inline-editor">
+            <summary>{{ icons.icon('edit', size=14) }} Edit</summary>
+            <form method="POST" action="{{ url_for('lecturer.update_topic', module_id=module.id, topic_id=topic.id) }}" class="topic-form">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <div class="form-grid form-grid--three">
+                <div class="form-group">
+                  <label class="form-label" for="unit-{{ topic.id }}">Unit</label>
+                  <input class="form-input" id="unit-{{ topic.id }}" name="unit_label" maxlength="100" value="{{ topic.unit_label or '' }}">
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="category-{{ topic.id }}">Category</label>
+                  <select class="form-select" id="category-{{ topic.id }}" name="category" required>
+                    {% for key, label in topic_categories %}<option value="{{ key }}" {{ 'selected' if topic.category == key }}>{{ label }}</option>{% endfor %}
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="status-t{{ topic.id }}">Status</label>
+                  <select class="form-select" id="status-t{{ topic.id }}" name="status">
+                    <option value="planned" {{ 'selected' if topic.status == 'planned' }}>Planned</option>
+                    <option value="currently_teaching" {{ 'selected' if topic.status == 'currently_teaching' }}>Currently teaching</option>
+                    <option value="completed" {{ 'selected' if topic.status == 'completed' }}>Completed</option>
+                    <option value="revision" {{ 'selected' if topic.status == 'revision' }}>Revision</option>
+                  </select>
+                </div>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="title-{{ topic.id }}">Title</label>
+                <input class="form-input" id="title-{{ topic.id }}" name="title" maxlength="200" value="{{ topic.title }}" required>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="outcome-{{ topic.id }}">Learning objective</label>
+                <textarea class="form-textarea" id="outcome-{{ topic.id }}" name="learning_outcome" rows="2" maxlength="2000">{{ topic.learning_outcome or '' }}</textarea>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="description-{{ topic.id }}">Description</label>
+                <textarea class="form-textarea" id="description-{{ topic.id }}" name="description" rows="2" maxlength="4000">{{ topic.description or '' }}</textarea>
+              </div>
+              <div class="topic-form__footer">
+                <label class="form-check"><input type="checkbox" name="is_published" {{ 'checked' if topic.is_published }}> Visible to students</label>
+                <button class="btn btn-primary btn-sm">Save</button>
+              </div>
+            </form>
+          </details>
+          {% if topic.is_published %}
+          <form method="POST" action="{{ url_for('lecturer.delete_topic', module_id=module.id, topic_id=topic.id) }}" data-confirm="Archive this topic? Its resources and history are kept." data-confirm-title="Archive topic?">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="btn btn-ghost btn-sm">Archive</button>
+          </form>
+          {% else %}
+          <form method="POST" action="{{ url_for('lecturer.restore_topic', module_id=module.id, topic_id=topic.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="btn btn-secondary btn-sm">Restore</button>
+          </form>
+          {% endif %}
+        </div>
+      </article>
+      {% else %}
+      <div class="empty-state empty-state--compact"><p>No topics yet. Add the first one above.</p></div>
+      {% endfor %}
+    </div>
+  </section>
+
+  {# ---------------- Questions ---------------- #}
+  <section class="card card-pad lw-panel" id="questions" data-panel>
+    <div class="section-header">
+      <div><h2>Questions</h2><p class="section-desc">Anonymous questions to you about this module.</p></div>
+      <a class="text-link" href="{{ url_for('lecturer.questions', module_id=module.id) }}">Inbox {{ icons.icon('arrow-right', size=13) }}</a>
+    </div>
+    <div class="lw-question-list">
+      {% for question in questions %}{{ lw.question_card(question, statuses, here ~ '#questions', show_module=false) }}
+      {% else %}<div class="empty-state empty-state--compact"><p>No questions yet.</p></div>{% endfor %}
+    </div>
+  </section>
+
+  {# ---------------- Announcements ---------------- #}
+  <section class="card card-pad lw-panel" id="announcements" data-panel>
+    <div class="section-header"><div><h2>Announcements</h2><p class="section-desc">Sent to every student in this module.</p></div><a class="text-link" href="{{ url_for('lecturer.announcements_page', module_id=module.id) }}">All {{ icons.icon('arrow-right', size=13) }}</a></div>
+    <div class="lw-split">
+      <div>
+        {% if can_announce %}
+        <form method="POST" class="lw-compose">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <input type="hidden" name="action" value="topic">
-          <div class="form-grid form-grid--three">
-            <div class="form-group">
-              <label class="form-label" for="new-unit">Unit</label>
-              <input class="form-input" id="new-unit" name="unit_label" placeholder="Unit 5" maxlength="100">
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="new-category">Category</label>
-              <select class="form-select" id="new-category" name="category" required>
-                {% for key, label in topic_categories %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
-              </select>
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="new-status">Status</label>
-              <select class="form-select" id="new-status" name="status">
-                <option value="planned">Planned</option>
-                <option value="currently_teaching">Currently teaching</option>
-                <option value="completed">Completed</option>
-                <option value="revision">Revision</option>
-              </select>
-            </div>
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="new-title">Topic title</label>
-            <input class="form-input" id="new-title" name="title" maxlength="200" required placeholder="e.g. Frequency response">
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="new-outcome">Learning objective</label>
-            <textarea class="form-textarea" id="new-outcome" name="learning_outcome" rows="2" placeholder="What should students understand or be able to do?"></textarea>
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="new-description">Topic description</label>
-            <textarea class="form-textarea" id="new-description" name="description" rows="3" maxlength="4000" placeholder="Give students a clear overview of what this topic covers."></textarea>
-          </div>
-          <div class="topic-form__footer">
-            <label class="form-check"><input type="checkbox" name="is_published" checked> Visible to students</label>
-            <button class="btn btn-primary btn-sm">Add topic</button>
+          <input type="hidden" name="action" value="announcement">
+          <div class="form-group"><label class="form-label" for="quick-announcement-title">Title</label><input class="form-input" id="quick-announcement-title" name="title" maxlength="{{ title_max }}" required data-char-count></div>
+          <div class="form-group"><label class="form-label" for="quick-announcement-body">Message</label><textarea class="form-textarea" id="quick-announcement-body" name="body" rows="4" maxlength="{{ body_max }}" required data-char-count></textarea></div>
+          <div class="lw-compose__footer">
+            <label class="form-check"><input type="checkbox" name="is_pinned"> Pin</label>
+            <label class="form-check"><input type="checkbox" name="send_email"> Also email</label>
+            <button class="btn btn-primary btn-sm">{{ icons.icon('send', size=14) }} Send to {{ stats.students }} student{{ '' if stats.students == 1 else 's' }}</button>
           </div>
         </form>
-      </details>
-
-      <div class="topic-editor-list">
-        {% for topic in topics %}
-        <article class="topic-editor-card topic-editor-card--{{ topic.category }} {{ 'topic-editor-card--archived' if not topic.is_published }}">
-          <div class="topic-editor-card__summary">
-            <span class="topic-order">{{ '%02d'|format(loop.index) }}</span>
-            <div class="topic-editor-card__body">
-              <div class="topic-editor-card__meta">
-                <span class="topic-category topic-category--{{ topic.category }}">{{ topic.category_label }}</span>
-                <span class="status-chip status-chip--{{ 'success' if topic.status == 'completed' else 'muted' }}">{{ topic.status|replace('_', ' ')|title }}</span>
-                {% if not topic.is_published %}<span class="badge badge-neutral">Hidden</span>{% endif %}
-              </div>
-              <h3>{{ topic.unit_label ~ ' · ' if topic.unit_label }}{{ topic.title }}</h3>
-              {% if topic.description %}<p>{{ topic.description }}</p>{% endif %}
-              {% if topic.learning_outcome %}<p class="topic-editor-card__objective"><strong>Learning objective:</strong> {{ topic.learning_outcome }}</p>{% endif %}
-            </div>
-          </div>
-
-          <div class="topic-editor-card__actions">
-            <div class="topic-order-actions" aria-label="Reorder {{ topic.title }}">
-              <form method="POST" action="{{ url_for('lecturer.move_topic', module_id=module.id, topic_id=topic.id) }}">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="direction" value="up">
-                <button class="btn btn-ghost btn-icon" aria-label="Move topic up" title="Move up" {{ 'disabled' if loop.first }}>{{ icons.icon('arrow-up', size=14) }}</button>
-              </form>
-              <form method="POST" action="{{ url_for('lecturer.move_topic', module_id=module.id, topic_id=topic.id) }}">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="direction" value="down">
-                <button class="btn btn-ghost btn-icon" aria-label="Move topic down" title="Move down" {{ 'disabled' if loop.last }}>{{ icons.icon('arrow-down', size=14) }}</button>
-              </form>
-            </div>
-            <details class="inline-editor">
-              <summary>{{ icons.icon('edit', size=14) }} Edit</summary>
-              <form method="POST" action="{{ url_for('lecturer.update_topic', module_id=module.id, topic_id=topic.id) }}" class="topic-form">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <div class="form-grid form-grid--three">
-                  <div class="form-group">
-                    <label class="form-label" for="unit-{{ topic.id }}">Unit</label>
-                    <input class="form-input" id="unit-{{ topic.id }}" name="unit_label" maxlength="100" value="{{ topic.unit_label or '' }}">
-                  </div>
-                  <div class="form-group">
-                    <label class="form-label" for="category-{{ topic.id }}">Category</label>
-                    <select class="form-select" id="category-{{ topic.id }}" name="category" required>
-                      {% for key, label in topic_categories %}<option value="{{ key }}" {{ 'selected' if topic.category == key }}>{{ label }}</option>{% endfor %}
-                    </select>
-                  </div>
-                  <div class="form-group">
-                    <label class="form-label" for="status-{{ topic.id }}">Status</label>
-                    <select class="form-select" id="status-{{ topic.id }}" name="status">
-                      <option value="planned" {{ 'selected' if topic.status == 'planned' }}>Planned</option>
-                      <option value="currently_teaching" {{ 'selected' if topic.status == 'currently_teaching' }}>Currently teaching</option>
-                      <option value="completed" {{ 'selected' if topic.status == 'completed' }}>Completed</option>
-                      <option value="revision" {{ 'selected' if topic.status == 'revision' }}>Revision</option>
-                    </select>
-                  </div>
-                </div>
-                <div class="form-group">
-                  <label class="form-label" for="title-{{ topic.id }}">Title</label>
-                  <input class="form-input" id="title-{{ topic.id }}" name="title" maxlength="200" value="{{ topic.title }}" required>
-                </div>
-                <div class="form-group">
-                  <label class="form-label" for="outcome-{{ topic.id }}">Learning objective</label>
-                  <textarea class="form-textarea" id="outcome-{{ topic.id }}" name="learning_outcome" rows="2">{{ topic.learning_outcome or '' }}</textarea>
-                </div>
-                <div class="form-group">
-                  <label class="form-label" for="description-{{ topic.id }}">Topic description</label>
-                  <textarea class="form-textarea" id="description-{{ topic.id }}" name="description" rows="3" maxlength="4000">{{ topic.description or '' }}</textarea>
-                </div>
-                <div class="topic-form__footer">
-                  <label class="form-check"><input type="checkbox" name="is_published" {{ 'checked' if topic.is_published }}> Visible to students</label>
-                  <button class="btn btn-primary btn-sm">Save</button>
-                </div>
-              </form>
-            </details>
-            {% if topic.is_published %}
-            <form method="POST" action="{{ url_for('lecturer.delete_topic', module_id=module.id, topic_id=topic.id) }}" data-confirm="Archive this topic? Its resources and history will remain available.">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-              <button class="btn btn-ghost btn-sm">Archive safely</button>
-            </form>
-            {% else %}
-            <form method="POST" action="{{ url_for('lecturer.restore_topic', module_id=module.id, topic_id=topic.id) }}">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-              <button class="btn btn-secondary btn-sm">Restore &amp; publish</button>
-            </form>
-            {% endif %}
-          </div>
-        </article>
         {% else %}
-        <div class="empty-state"><h3>No topics yet</h3><p>Add the first topic above.</p></div>
-        {% endfor %}
+        <p class="notice notice--warning">This module is not published yet, so announcements are paused.</p>
+        {% endif %}
       </div>
-    </section>
-
-    <aside class="content-layout__aside">
-      <section class="card card-pad">
-        <div class="section-header">
-          <h2>Resources</h2>
-          <a class="btn btn-secondary btn-sm" href="{{ url_for('lecturer.upload_form', module_id=module.id) }}">{{ icons.icon('upload', size=14) }} Add</a>
-        </div>
-        {% for resource in resources %}
-        <div class="mini-resource">
-          <span class="mini-resource__icon">{{ icons.icon('file-text', size=16) }}</span>
-          <div>
-            <div class="mini-resource__title">{{ resource.title }}</div>
-            <div class="mini-resource__meta">{{ resource.topic.title if resource.topic else 'General module' }} · {{ resource.type_label }}</div>
-          </div>
-        </div>
-        {% else %}<div class="empty-state"><p>No resources yet.</p></div>{% endfor %}
-      </section>
-
-      <section class="card card-pad">
-        <div class="section-header"><h2>Announcements</h2><a class="text-link" href="{{ url_for('lecturer.announcements_page', module_id=module.id) }}">Manage {{ icons.icon('arrow-right', size=13) }}</a></div>
-        {% for announcement in announcements[:3] %}
+      <div class="lw-announcements">
+        {% for announcement in announcements %}
         <article class="content-entry">
-          <div><small>{{ 'Pinned' if announcement.is_pinned else announcement.created_at.strftime('%d %b %Y') }} · {{ announcement.recipient_count }} reached</small><h3>{{ announcement.title }}</h3><p>{{ announcement.body|truncate(140) }}</p></div>
+          <div><small>{{ 'Pinned · ' if announcement.is_pinned }}{{ announcement.created_at.strftime('%d %b %Y') }} · {{ announcement.recipient_count }} reached</small><h3>{{ announcement.title }}</h3><p>{{ announcement.body|truncate(160) }}</p></div>
           <form method="POST" action="{{ url_for('lecturer.delete_announcement', module_id=module.id, announcement_id=announcement.id) }}" data-confirm="Remove this announcement? Students will no longer see it." data-confirm-title="Remove announcement?">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="return_to" value="module">
-            <button class="btn btn-ghost-danger btn-sm btn-icon" aria-label="Remove announcement">{{ icons.icon('trash', size=15) }}</button>
+            <button class="btn btn-ghost-danger btn-sm btn-icon" aria-label="Remove {{ announcement.title }}">{{ icons.icon('trash', size=15) }}</button>
           </form>
         </article>
         {% else %}<div class="empty-state empty-state--compact"><p>No announcements yet.</p></div>{% endfor %}
-        <details class="inline-editor">
-          <summary>{{ icons.icon('plus', size=15) }} Quick announcement</summary>
-          <form method="POST">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <input type="hidden" name="action" value="announcement">
-            <div class="form-group"><label class="form-label" for="quick-announcement-title">Title</label><input class="form-input" id="quick-announcement-title" name="title" maxlength="160" required></div>
-            <div class="form-group"><label class="form-label" for="quick-announcement-body">Message</label><textarea class="form-textarea" id="quick-announcement-body" name="body" rows="3" maxlength="2000" required></textarea></div>
-            <label class="form-check"><input type="checkbox" name="is_pinned"> Pin to the top</label>
-            <label class="form-check mt-4"><input type="checkbox" name="send_email"> Also send by email</label>
-            <button class="btn btn-primary btn-sm mt-4">{{ icons.icon('send', size=14) }} Send to students</button>
-          </form>
-        </details>
-      </section>
-    </aside>
-  </div>
+      </div>
+    </div>
+  </section>
+
+  {# ---------------- Students ---------------- #}
+  <section class="card card-pad lw-panel" id="students" data-panel>
+    <div class="section-header">
+      <div><h2>Students</h2><p class="section-desc">{{ 'Registered for this module.' if basis == 'registration' else 'No registrations recorded: students placed in this semester and year.' }}</p></div>
+      <a class="text-link" href="{{ url_for('lecturer.module_students', module_id=module.id) }}">Class insights {{ icons.icon('arrow-right', size=13) }}</a>
+    </div>
+    {% if students %}
+    {% if students|length > 10 %}
+    <label class="sr-only" for="student-filter">Filter students</label>
+    <input class="form-input lw-filter" id="student-filter" type="search" placeholder="Filter by name or number" data-filter-list="#student-list">
+    {% endif %}
+    <ul class="lw-people" id="student-list">
+      {% for student in students %}<li data-row data-filter-text="{{ (student.full_name ~ ' ' ~ (student.registration_number or ''))|lower }}"><span class="lw-avatar" aria-hidden="true">{{ student.full_name[:1]|upper }}</span><span><strong>{{ student.full_name }}</strong><small>{{ student.registration_number or '—' }}</small></span></li>{% endfor %}
+    </ul>
+    {% else %}
+    <div class="empty-state empty-state--compact"><p>No students in this class yet.</p></div>
+    {% endif %}
+  </section>
 </div>
 {% endblock %}
+{% block extra_scripts %}<script src="{{ asset_url('js/lecturer.js') }}" defer></script>{% endblock %}

@@ -45,13 +45,18 @@ def _database_uri():
 
 DATABASE_URI = _database_uri()
 # Hosted Postgres: test connections before use, recycle before poolers drop
-# them, and fail fast (10 s) instead of hanging a worker when the database is down.
+# them, fail fast (10 s) instead of hanging a worker when the database is down,
+# notice dead connections through TCP keepalives, and skip server-side prepared
+# statements, which transaction-mode poolers (Supabase port 6543) do not keep.
 DATABASE_ENGINE_OPTIONS = (
     {"connect_args": {"timeout": 15}}
     if DATABASE_URI.startswith("sqlite")
     else {
         "pool_pre_ping": True, "pool_recycle": 280, "pool_size": 5, "max_overflow": 5, "pool_timeout": 15,
-        "connect_args": {"connect_timeout": 10},
+        "connect_args": {
+            "connect_timeout": 10, "prepare_threshold": None, "application_name": "biblion",
+            "keepalives": 1, "keepalives_idle": 30, "keepalives_interval": 10, "keepalives_count": 3,
+        },
     }
 )
 

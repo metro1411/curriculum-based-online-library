@@ -4,9 +4,9 @@
 {% block content %}
 <div class="container-narrow fade-in registration-page">
   <div class="page-header">
-    <span class="page-header__eyebrow">Electrical Engineering learning hub</span>
-    <h1>Create your private learning account</h1>
-    <p>Your ID number sets your account type automatically. Your progress, resources, goals and AI chats stay private.</p>
+    <span class="page-header__eyebrow">{{ institution.name }}</span>
+    <h1>Create your account</h1>
+    <p>Your ID number sets your account type. Your progress and {{ ai_name }} chats stay private.</p>
   </div>
   <form method="POST" class="card card-pad registration-form" data-registration-form>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -28,17 +28,17 @@
 
     <fieldset class="registration-fields" data-role-fields="student" hidden>
       <legend>Your academic placement</legend>
-      <p class="form-help">These details connect you to the correct curriculum, modules and semester.</p>
+      <p class="form-help">This links you to your modules.</p>
       <div class="form-grid form-grid--two">
         <div class="form-group"><label class="form-label" for="programme_id">Programme</label><select class="form-select" id="programme_id" name="programme_id" data-role-required><option value="">Choose a programme</option>{% for item in programmes %}<option value="{{ item.id }}" data-department-id="{{ item.department_id }}" {% if request.form.get('programme_id') == item.id|string %}selected{% endif %}>{{ item.name }}</option>{% endfor %}</select></div>
-        <div class="form-group"><label class="form-label" for="nta_level_id">NTA level</label><select class="form-select" id="nta_level_id" name="nta_level_id" data-role-required><option value="">Choose an NTA level</option>{% for item in levels %}<option value="{{ item.id }}" data-programme-id="{{ item.programme_id }}" {% if request.form.get('nta_level_id') == item.id|string %}selected{% endif %}>{{ item.label }} - {{ item.programme.name }}</option>{% endfor %}</select></div>
+        <div class="form-group"><label class="form-label" for="nta_level_id">{{ institution.level_name }}</label><select class="form-select" id="nta_level_id" name="nta_level_id" data-role-required><option value="">Choose a level</option>{% for item in levels %}<option value="{{ item.id }}" data-programme-id="{{ item.programme_id }}" {% if request.form.get('nta_level_id') == item.id|string %}selected{% endif %}>{{ item.label }} - {{ item.programme.name }}</option>{% endfor %}</select></div>
         <div class="form-group"><label class="form-label" for="semester_id">Semester</label><select class="form-select" id="semester_id" name="semester_id" data-role-required><option value="">Choose a semester</option>{% for item in semesters %}<option value="{{ item.id }}" data-level-id="{{ item.nta_level_id }}" {% if request.form.get('semester_id') == item.id|string %}selected{% endif %}>{{ item.label }} - {{ item.nta_level.label }}</option>{% endfor %}</select></div>
       </div>
     </fieldset>
 
     <fieldset class="registration-fields" data-role-fields="lecturer" hidden>
       <legend>Lecturer request</legend>
-      <p class="form-help">Your lecturer account remains pending until the Head of Department reviews it.</p>
+      <p class="form-help">Your account stays pending until your Head of Department approves it.</p>
       <div class="form-grid form-grid--two">
         <div class="form-group"><label class="form-label" for="teaching_interest">Teaching area</label><input class="form-input" id="teaching_interest" name="teaching_interest" value="{{ request.form.get('teaching_interest', '') }}" placeholder="e.g. Control Engineering"></div>
       </div>
@@ -46,17 +46,17 @@
     </fieldset>
 
     <fieldset class="registration-fields" data-role-fields="department_head" hidden>
-      <legend>Protected Department Head activation</legend>
-      <p class="form-help">A Department Head account requires the private activation code configured by the system owner.</p>
+      <legend>Head of Department activation</legend>
+      <p class="form-help">Enter the activation code from your system administrator.</p>
       <div class="form-group"><label class="form-label" for="hod_activation_code">Activation code</label><input class="form-input" id="hod_activation_code" name="hod_activation_code" type="password" autocomplete="off" data-role-required></div>
     </fieldset>
     <fieldset class="registration-fields" data-role-fields="admin" hidden>
-      <legend>Protected Curriculum Administrator activation</legend>
-      <p class="form-help">The Curriculum Administrator uploads the prospectus for every department. This account requires the private activation code configured by the system owner.</p>
+      <legend>Curriculum Administrator activation</legend>
+      <p class="form-help">The Curriculum Administrator manages the prospectus for every department. Enter the activation code from your system administrator.</p>
       <div class="form-group"><label class="form-label" for="admin_activation_code">Activation code</label><input class="form-input" id="admin_activation_code" name="admin_activation_code" type="password" autocomplete="off" data-role-required></div>
     </fieldset>
-    <button class="btn btn-primary btn-lg" type="submit">{{ icons.icon('arrow-right', size=17) }} Create account</button>
-    <p class="text-muted text-small mb-0">Already registered? <a href="{{ url_for('auth.login') }}">Sign in instead</a>.</p>
+    <button class="btn btn-primary btn-lg" type="submit">Create account {{ icons.icon('arrow-right', size=17) }}</button>
+    <p class="text-muted text-small mb-0">Already have an account? <a href="{{ url_for('auth.login') }}">Sign in</a></p>
   </form>
 </div>
 {% endblock %}

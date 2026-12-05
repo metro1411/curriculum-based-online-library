@@ -1,0 +1,149 @@
+{# Shared pieces of the lecturer workspace. #}
+{% import "partials/icons.html" as icons %}
+
+{% macro module_label(module) -%}
+{{ module.code ~ ' · ' if module.code }}{{ module.name }}
+{%- endmacro %}
+
+{% macro module_meta(module) -%}
+{{ module.semester.nta_level.programme.name }} · {{ module.semester.nta_level.label }} · {{ module.semester.label }}{{ ' · ' ~ module.academic_year.label if module.academic_year }}
+{%- endmacro %}
+
+{# One resource row with inline publish/hide, edit and delete for its owner. #}
+{% macro resource_row(resource, next_url, show_module=false) %}
+{% set own = resource.uploaded_by_id == current_user.id %}
+<li class="lw-row {{ 'is-hidden' if not resource.is_verified }}" data-row data-filter-text="{{ (resource.title ~ ' ' ~ resource.type_label ~ ' ' ~ (resource.topic.title if resource.topic else ''))|lower }}">
+  <span class="lw-row__icon">{{ icons.icon('play-circle' if resource.resource_type == 'video' else ('link' if resource.external_url else 'file-text'), size=16) }}</span>
+  <div class="lw-row__body">
+    <strong>{{ resource.title }}</strong>
+    <small>{% if show_module %}{{ resource.module.code or resource.module.name }} · {% endif %}{{ resource.type_label }}{{ ' · ' ~ resource.topic.title if resource.topic }} · {{ resource.created_at.strftime('%d %b %Y') }}{% if resource.file_size_bytes %} · {{ resource.file_size_bytes|filesize }}{% endif %}</small>
+  </div>
+  <span class="status-chip {{ 'status-chip--success' if resource.is_verified else 'status-chip--muted' }}" data-visibility-label>{{ 'Visible' if resource.is_verified else 'Hidden' }}</span>
+  <div class="row-actions">
+    {% if own %}
+    <form method="POST" action="{{ url_for('lecturer.resource_visibility', resource_id=resource.id) }}" data-ajax="visibility">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="next" value="{{ next_url }}">
+      <input type="hidden" name="published" value="{{ '0' if resource.is_verified else '1' }}">
+      <button class="btn btn-ghost btn-sm" type="submit">{{ 'Hide' if resource.is_verified else 'Publish' }}</button>
+    </form>
+    <a class="btn btn-ghost btn-sm btn-icon" href="{{ url_for('lecturer.edit_resource', resource_id=resource.id, next=next_url) }}" title="Edit" aria-label="Edit {{ resource.title }}">{{ icons.icon('edit', size=15) }}</a>
+    <form method="POST" action="{{ url_for('lecturer.delete_resource', resource_id=resource.id) }}" data-confirm="This permanently deletes &quot;{{ resource.title }}&quot; and its file." data-confirm-title="Delete resource?">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="next" value="{{ next_url }}">
+      <button type="submit" class="btn btn-ghost-danger btn-sm btn-icon" title="Delete" aria-label="Delete {{ resource.title }}">{{ icons.icon('trash', size=15) }}</button>
+    </form>
+    {% else %}
+    <span class="text-muted text-small" title="Only the lecturer who uploaded it can change it">By {{ resource.uploaded_by.full_name if resource.uploaded_by else 'another lecturer' }}</span>
+    {% endif %}
+  </div>
+</li>
+{% endmacro %}
+
+{# An anonymous question with an inline answer form. #}
+{% macro question_card(question, statuses, next_url, show_module=true) %}
+{% set settled = question.status in ('answered', 'closed') %}
+<article class="card lw-question" id="question-{{ question.id }}">
+  <div class="lw-question__head">
+    <span class="badge question-status question-status--{{ question.status }}" data-question-status>{{ question.status_label }}</span>
+    <h3>{{ question.subject }}</h3>
+    <small>{{ question.anonymous_ref }}{% if show_module %} · {{ question.module.code or question.module.name }}{% endif %}{{ ' · ' ~ question.topic.title if question.topic }} · {{ question.created_at.strftime('%d %b %Y') }}</small>
+  </div>
+  <p class="lw-question__body">{{ question.body }}</p>
+  <details class="lw-question__answer" {{ 'open' if not settled }}>
+    <summary>{{ 'Edit answer' if question.answer else 'Answer' }}</summary>
+    <form method="POST" action="{{ url_for('lecturer.respond_to_question', question_id=question.id) }}" data-ajax="question">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="next" value="{{ next_url }}">
+      <label class="sr-only" for="answer-{{ question.id }}">Answer to {{ question.anonymous_ref }}</label>
+      <textarea class="form-textarea" id="answer-{{ question.id }}" name="answer" rows="3" maxlength="4000" placeholder="Write your answer">{{ question.answer or '' }}</textarea>
+      <div class="lw-question__actions">
+        <label class="sr-only" for="status-{{ question.id }}">Status</label>
+        <select class="form-select" id="status-{{ question.id }}" name="status">
+          {% for key, label in statuses %}<option value="{{ key }}" {{ 'selected' if (question.status == key) or (question.status in ('new', 'reviewing') and key == 'answered') }}>{{ label }}</option>{% endfor %}
+        </select>
+        <button class="btn btn-primary btn-sm" type="submit">{{ icons.icon('send', size=14) }} Save</button>
+      </div>
+    </form>
+  </details>
+</article>
+{% endmacro %}
+
+{# Upload fields. `modules` given: a module picker is shown (direct upload). #}
+{% macro upload_form(action, resource_types, topics, modules=none, selected=none, next_url='') %}
+<form method="POST" action="{{ action }}" enctype="multipart/form-data" class="lw-upload" data-upload
+      data-max-bytes="{{ config.MAX_CONTENT_LENGTH }}" data-extensions="{{ config.ALLOWED_RESOURCE_EXTENSIONS|sort|join(',') }}" novalidate>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
+  <div class="lw-form-error" data-form-error role="alert" hidden></div>
+  {% if modules is not none %}
+  <div class="form-group">
+    <label class="form-label" for="upload-module">Module</label>
+    <select class="form-select" id="upload-module" name="module_id" required data-module-select>
+      {% if modules|length != 1 %}<option value="">Choose a module</option>{% endif %}
+      {% for module in modules %}<option value="{{ module.id }}" {{ 'selected' if module.id == selected }}>{{ module_label(module) }}</option>{% endfor %}
+    </select>
+  </div>
+  {% endif %}
+  <label class="form-file-drop lw-drop" tabindex="0">
+    {{ icons.icon('upload', size=24) }}
+    <span class="form-file-drop__title">Drop a file here or click to browse</span>
+    <span class="form-file-drop__hint">PDF, DOCX, PPTX, TXT, MD, MP4 or WEBM · up to {{ config.MAX_CONTENT_LENGTH // (1024 * 1024) }} MB</span>
+    <span data-filename hidden></span>
+    <input type="file" name="file" accept=".pdf,.docx,.pptx,.txt,.md,.mp4,.webm">
+  </label>
+  <div class="form-group">
+    <label class="form-label" for="upload-link">Or a link</label>
+    <input class="form-input" id="upload-link" name="external_url" type="url" maxlength="1000" placeholder="https://">
+  </div>
+  <div class="form-grid form-grid--two">
+    <div class="form-group">
+      <label class="form-label" for="upload-title">Title</label>
+      <input class="form-input" id="upload-title" name="title" type="text" required maxlength="250" placeholder="e.g. Week 3 lecture notes">
+    </div>
+    <div class="form-group">
+      <label class="form-label" for="upload-type">Type</label>
+      <select class="form-select" id="upload-type" name="resource_type">
+        {% for key, label in resource_types %}<option value="{{ key }}" {{ 'selected' if key == 'notes' }}>{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+  </div>
+  <div class="form-group">
+    <label class="form-label" for="upload-topic">Topic</label>
+    <select class="form-select" id="upload-topic" name="topic_id" data-topic-select>
+      <option value="">Whole module</option>
+      {% if modules is not none %}
+        {% for module in modules %}{% set module_topics = topics|selectattr('module_id', 'equalto', module.id)|list %}{% if module_topics %}
+        <optgroup label="{{ module.code or module.name }}" data-module="{{ module.id }}">
+          {% for topic in module_topics %}<option value="{{ topic.id }}" data-module="{{ module.id }}">{{ topic.unit_label ~ ' · ' if topic.unit_label }}{{ topic.title }}</option>{% endfor %}
+        </optgroup>{% endif %}{% endfor %}
+      {% else %}
+        {% for topic in topics if topic.is_published %}<option value="{{ topic.id }}">{{ topic.unit_label ~ ' · ' if topic.unit_label }}{{ topic.title }}</option>{% endfor %}
+      {% endif %}
+    </select>
+  </div>
+  <details class="lw-more">
+    <summary>Description, objectives and remarks</summary>
+    <div class="form-group">
+      <label class="form-label" for="upload-description">Description</label>
+      <textarea class="form-textarea" id="upload-description" name="description" rows="2" maxlength="1000"></textarea>
+    </div>
+    <div class="form-group">
+      <label class="form-label" for="upload-objectives">Learning objectives</label>
+      <textarea class="form-textarea" id="upload-objectives" name="learning_objectives" rows="2" maxlength="4000" placeholder="Also helps {{ ai_name }} answer students"></textarea>
+    </div>
+    <div class="form-group">
+      <label class="form-label" for="upload-remarks">Remarks for students</label>
+      <textarea class="form-textarea" id="upload-remarks" name="lecturer_remarks" rows="2" maxlength="4000" placeholder="e.g. Read before the practical"></textarea>
+    </div>
+  </details>
+  <div class="lw-upload__footer">
+    <label class="form-check"><input type="checkbox" name="verified" checked> Visible to students now</label>
+    <button type="submit" class="btn btn-primary">{{ icons.icon('upload', size=16) }} Upload</button>
+  </div>
+  <div class="lw-progress" data-progress hidden>
+    <progress max="100" value="0"></progress>
+    <span data-progress-text aria-live="polite">Uploading…</span>
+  </div>
+</form>
+{% endmacro %}

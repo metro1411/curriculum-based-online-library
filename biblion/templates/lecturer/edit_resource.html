@@ -4,12 +4,13 @@
 {% block content %}
 <div class="container-narrow fade-in">
   <div class="page-header">
-    <span class="page-header__eyebrow">{{ resource.module.name }}</span>
-    <h1>Edit Resource</h1>
+    <span class="page-header__eyebrow">{{ resource.module.code ~ ' · ' if resource.module.code }}{{ resource.module.name }}</span>
+    <h1>Edit resource</h1>
   </div>
 
   <form method="POST" enctype="multipart/form-data" class="card card-pad">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
 
     <div class="form-group">
       <label class="form-label" for="title">Resource title <span class="required" aria-hidden="true">*</span></label>
@@ -18,7 +19,7 @@
 
     <div class="form-group">
       <label class="form-label" for="description">Description</label>
-      <textarea class="form-textarea" id="description" name="description" maxlength="1000">{{ resource.description or '' }}</textarea>
+      <textarea class="form-textarea" id="description" name="description" rows="3" maxlength="1000">{{ resource.description or '' }}</textarea>
     </div>
 
     <div class="form-group">
@@ -59,12 +60,12 @@
 
     <div class="form-group form-check">
       <input type="checkbox" id="verified" name="verified" {{ 'checked' if resource.is_verified }}>
-      <label for="verified" class="mb-0">Mark as DIT Verified</label>
+      <label for="verified" class="mb-0">Visible to students</label>
     </div>
 
     <div class="form-actions">
-      <button type="submit" class="btn btn-primary btn-lg">{{ icons.icon('check-circle', size=17) }} Save Changes</button>
-      <a href="{{ url_for('lecturer.manage_resources') }}" class="btn btn-ghost btn-lg">Cancel</a>
+      <button type="submit" class="btn btn-primary btn-lg">{{ icons.icon('check-circle', size=17) }} Save</button>
+      <a href="{{ next_url or url_for('lecturer.module_content', module_id=resource.module_id, _anchor='resources') }}" class="btn btn-ghost btn-lg">Cancel</a>
     </div>
   </form>
 </div>

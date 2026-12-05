@@ -1,0 +1,30 @@
+# Keeps Biblion awake: stops Render's free plan from sleeping after 15 idle
+# minutes and Supabase's free plan from pausing the database after a quiet week.
+# The job fails (GitHub emails the repository owner) only when the database
+# stays unreachable after all retries. Override the address with the repository
+# variable BIBLION_URL (Settings > Secrets and variables > Actions > Variables).
+name: Keep alive
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: keep-alive
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Check the site and its database
+        env:
+          URL: ${{ vars.BIBLION_URL || 'https://curriculum-based-online-library.onrender.com' }}
+        run: |
+          # A sleeping free instance can take about a minute to start.
+          curl --fail --silent --show-error --max-time 90 --retry 4 --retry-delay 30 \
+            --retry-all-errors "$URL/health/db"

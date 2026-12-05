@@ -1,11 +1,42 @@
 {% extends "base.html" %}
 {% import "partials/icons.html" as icons %}
-{% block title %}Anonymous student questions | {{ app_name }}{% endblock %}
+{% import "lecturer/_macros.html" as lw with context %}
+{% block title %}Student questions | {{ app_name }}{% endblock %}
 {% block content %}
-<div class="container fade-in">
-  <div class="page-header page-header--split"><div><span class="page-header__eyebrow">Question inbox</span><h1>Student questions</h1><p>Review and respond without seeing student identities.</p></div><a class="btn btn-secondary" href="{{ url_for('lecturer.dashboard') }}">Dashboard</a></div>
-  <section class="question-stat-strip">{% for key, label in statuses %}<a href="{{ url_for('lecturer.questions', status=key) }}" class="card question-stat"><strong>{{ status_counts[key] }}</strong><span>{{ label }}</span></a>{% endfor %}</section>
-  <form method="GET" class="card filter-bar"><div class="form-group"><label class="form-label" for="question-module-filter">Module</label><select class="form-select" id="question-module-filter" name="module_id"><option value="">All approved modules</option>{% for module in modules %}<option value="{{ module.id }}" {{ 'selected' if selected_module_id == module.id }}>{{ module.code or 'Code pending' }} · {{ module.name }}</option>{% endfor %}</select></div><div class="form-group"><label class="form-label" for="question-status-filter">Status</label><select class="form-select" id="question-status-filter" name="status"><option value="">All statuses</option>{% for key, label in statuses %}<option value="{{ key }}" {{ 'selected' if selected_status == key }}>{{ label }}</option>{% endfor %}</select></div><button class="btn btn-secondary">Apply filters</button></form>
-  <div class="question-inbox">{% for question in questions %}<article class="card card-pad lecturer-question"><div class="question-thread__header"><div><span class="badge question-status question-status--{{ question.status }}">{{ question.status_label }}</span><h2>{{ question.subject }}</h2><p>{{ question.anonymous_ref }} · {{ question.module.code or question.module.name }}{% if question.topic %} · {{ question.topic.category_label }} · {{ question.topic.title }}{% endif %}</p></div><small>{{ question.created_at.strftime('%d %b %Y · %H:%M') }}</small></div><div class="anonymous-notice">{{ icons.icon('shield-check', size=15) }} Identity hidden</div><p class="question-body">{{ question.body }}</p><form method="POST" action="{{ url_for('lecturer.respond_to_question', question_id=question.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><div class="form-group"><label class="form-label" for="answer-{{ question.id }}">Response</label><textarea class="form-textarea" id="answer-{{ question.id }}" name="answer" rows="4" placeholder="Answer clearly or add a class follow-up note.">{{ question.answer or '' }}</textarea></div><div class="question-response-actions"><select class="form-select" name="status" aria-label="Question status">{% for key, label in statuses %}<option value="{{ key }}" {{ 'selected' if question.status == key }}>{{ label }}</option>{% endfor %}</select><button class="btn btn-primary">Save</button></div></form></article>{% else %}<div class="card card-pad empty-state"><span class="empty-state__icon">{{ icons.icon('check', size=28) }}</span><h2>No questions</h2><p>Questions will appear here.</p></div>{% endfor %}</div>
+{% set here = request.full_path.rstrip('?') %}
+<div class="container fade-in lw">
+  <div class="page-header">
+    <span class="page-header__eyebrow">{{ institution.short_name }} · Lecturer</span>
+    <h1>Student questions</h1>
+    <p>Students ask anonymously. You never see who asked.</p>
+  </div>
+
+  <nav class="chip-filter lw-status-chips" aria-label="Filter by status">
+    <a class="chip{{ ' is-active' if not selected_status }}" href="{{ url_for('lecturer.questions', module_id=selected_module_id) }}">All</a>
+    <a class="chip{{ ' is-active' if selected_status == 'open' }}" href="{{ url_for('lecturer.questions', module_id=selected_module_id, status='open') }}">Open <span class="lw-pill">{{ status_counts.open }}</span></a>
+    {% for key, label in statuses if key not in ('new', 'reviewing') %}
+    <a class="chip{{ ' is-active' if selected_status == key }}" href="{{ url_for('lecturer.questions', module_id=selected_module_id, status=key) }}">{{ label }} <span class="lw-pill lw-pill--muted">{{ status_counts[key] }}</span></a>
+    {% endfor %}
+  </nav>
+
+  {% if modules|length > 1 %}
+  <form method="GET" class="lw-inline-filter" action="{{ url_for('lecturer.questions') }}">
+    {% if selected_status %}<input type="hidden" name="status" value="{{ selected_status }}">{% endif %}
+    <label class="form-label" for="question-module-filter">Module</label>
+    <select class="form-select" id="question-module-filter" name="module_id" data-submit-on-change>
+      <option value="">All modules</option>
+      {% for module in modules %}<option value="{{ module.id }}" {{ 'selected' if selected_module_id == module.id }}>{{ lw.module_label(module) }}</option>{% endfor %}
+    </select>
+    <noscript><button class="btn btn-secondary btn-sm">Apply</button></noscript>
+  </form>
+  {% endif %}
+
+  <div class="lw-question-list">
+    {% for question in questions %}{{ lw.question_card(question, statuses, here) }}
+    {% else %}
+    <div class="card empty-state"><span class="empty-state__icon">{{ icons.icon('check', size=28) }}</span><h2>{{ 'Nothing here' if selected_status or selected_module_id else 'No questions yet' }}</h2><p>New questions from your students appear here.</p></div>
+    {% endfor %}
+  </div>
 </div>
 {% endblock %}
+{% block extra_scripts %}<script src="{{ asset_url('js/lecturer.js') }}" defer></script>{% endblock %}

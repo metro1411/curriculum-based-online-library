@@ -34,7 +34,7 @@ The ratio is \frac{1}{2}.""",
     assert "∑" in html and "≤" in html and "math-matrix" in html
     assert 'class="ai-answer-document__header"' in html
     assert 'class="ai-answer-document__content"' in html
-    assert "Solve Question" in html
+    assert ">Solve<" in html
 
 
 def test_stray_commands_convert_but_code_is_untouched():

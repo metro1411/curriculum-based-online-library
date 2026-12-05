@@ -3,7 +3,7 @@
 {% block title %}Students · {{ module.name }} | {{ app_name }}{% endblock %}
 {% block content %}
 <div class="container fade-in">
-  <div class="page-header page-header--split"><div><span class="page-header__eyebrow">{{ module.code or 'Code pending' }} · {{ module.semester.nta_level.programme.name }} · {{ module.semester.nta_level.label }} · {{ module.semester.label }}</span><h1>Students &amp; learning insights</h1><p>{{ 'Students registered for this module.' if basis == 'registration' else 'No registration records yet: showing students placed in this semester and academic year.' }} Individual AI questions stay private to each student.</p></div><a class="btn btn-ghost" href="{{ url_for('lecturer.module_content', module_id=module.id) }}">Back to module</a></div>
+  <div class="page-header page-header--split"><div><span class="page-header__eyebrow">{{ module.code ~ ' · ' if module.code }}{{ module.semester.nta_level.programme.name }} · {{ module.semester.nta_level.label }} · {{ module.semester.label }}</span><h1>Students &amp; learning insights</h1><p>{{ 'Students registered for this module.' if basis == 'registration' else 'No registration records yet: showing students placed in this semester and academic year.' }} Individual AI questions stay private to each student.</p></div>{% if current_user.is_lecturer %}<a class="btn btn-ghost" href="{{ url_for('lecturer.module_content', module_id=module.id) }}">{{ icons.icon('arrow-left', size=16) }} Workspace</a>{% endif %}</div>
 
   <section class="dashboard-stat-grid">
     <article class="card dashboard-stat"><span class="dashboard-stat__icon">{{ icons.icon('users', size=18) }}</span><div><strong>{{ students|length }}</strong><span>Students</span></div></article>

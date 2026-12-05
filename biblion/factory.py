@@ -83,6 +83,7 @@ def _register_blueprints(app):
     from biblion.routes.api import api_bp
     from biblion.routes.auth import auth_bp
     from biblion.routes.department import department_bp
+    from biblion.routes.integrations import integrations_bp
     from biblion.routes.lecturer import lecturer_bp
     from biblion.routes.main import main_bp
     from biblion.routes.notifications import notifications_bp
@@ -90,5 +91,5 @@ def _register_blueprints(app):
     from biblion.routes.student import student_bp
 
     for blueprint in (main_bp, auth_bp, profile_bp, student_bp, lecturer_bp, department_bp,
-                      notifications_bp, ai_bp, api_bp, admin_bp):
+                      notifications_bp, ai_bp, api_bp, admin_bp, integrations_bp):
         app.register_blueprint(blueprint)

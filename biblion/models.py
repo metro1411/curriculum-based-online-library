@@ -1109,3 +1109,78 @@ class IntegrationSyncLog(db.Model):
 
     student = db.relationship("User", foreign_keys=[student_id])
     triggered_by = db.relationship("User", foreign_keys=[triggered_by_id])
+
+
+# ---------------------------------------------------------------------------
+# Machine access: API keys and outgoing webhooks (see docs/API.md)
+# ---------------------------------------------------------------------------
+
+class ApiKey(db.Model):
+    """A key another system uses on /api/v1. Only the SHA-256 of the secret is stored."""
+
+    __tablename__ = "api_keys"
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(100), nullable=False)
+    # First characters of the secret, shown so administrators can tell keys apart.
+    prefix = db.Column(db.String(16), nullable=False)
+    key_hash = db.Column(db.String(64), nullable=False, unique=True, index=True)
+    # Space-separated scopes, e.g. "curriculum:read resources:read".
+    scopes = db.Column(db.String(300), nullable=False, default="")
+    created_by_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    created_at = db.Column(db.DateTime, default=utcnow, nullable=False)
+    expires_at = db.Column(db.DateTime, nullable=True)
+    revoked_at = db.Column(db.DateTime, nullable=True)
+    revoked_by_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    last_used_at = db.Column(db.DateTime, nullable=True)
+
+    created_by = db.relationship("User", foreign_keys=[created_by_id])
+    revoked_by = db.relationship("User", foreign_keys=[revoked_by_id])
+
+    @property
+    def scope_list(self):
+        return [scope for scope in (self.scopes or "").split() if scope]
+
+    @property
+    def is_expired(self):
+        return self.expires_at is not None and self.expires_at.replace(tzinfo=None) <= utcnow_naive()
+
+    @property
+    def is_usable(self):
+        return self.revoked_at is None and not self.is_expired
+
+    @property
+    def status(self):
+        if self.revoked_at is not None:
+            return "revoked"
+        return "expired" if self.is_expired else "active"
+
+
+class WebhookEndpoint(db.Model):
+    """A URL that receives signed event notifications. The secret signs each delivery."""
+
+    __tablename__ = "webhook_endpoints"
+
+    id = db.Column(db.Integer, primary_key=True)
+    url = db.Column(db.String(500), nullable=False)
+    # Space-separated event names, e.g. "curriculum.published module.archived".
+    events = db.Column(db.String(300), nullable=False, default="")
+    secret = db.Column(db.String(100), nullable=False)
+    is_active = db.Column(db.Boolean, nullable=False, default=True)
+    created_by_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    created_at = db.Column(db.DateTime, default=utcnow, nullable=False)
+    last_delivery_at = db.Column(db.DateTime, nullable=True)
+    # HTTP status code as text, or "error" / "refused".
+    last_status = db.Column(db.String(20), nullable=True)
+    last_error = db.Column(db.String(300), nullable=True)
+    failure_count = db.Column(db.Integer, nullable=False, default=0)
+
+    created_by = db.relationship("User", foreign_keys=[created_by_id])
+
+    @property
+    def event_list(self):
+        return [event for event in (self.events or "").split() if event]
+
+    @property
+    def last_ok(self):
+        return bool(self.last_status and self.last_status.isdigit() and 200 <= int(self.last_status) < 300)

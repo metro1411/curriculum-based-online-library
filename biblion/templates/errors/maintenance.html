@@ -1,3 +1,4 @@
+{% import "partials/icons.html" as icons %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -21,9 +22,9 @@
 </head>
 <body>
   <main>
-    <div class="mark" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
+    <div class="mark" aria-hidden="true">{{ icons.icon('biblion', size=28) }}</div>
     <h1>Back in a moment</h1>
-    <p>{{ app_name }} is reconnecting to its database. This page retries by itself every 30 seconds. Nothing you saved is lost.</p>
+    <p>{{ app_name }} is reconnecting to its database. This page retries every 30 seconds. Nothing you saved is lost.</p>
     <a href="">Try now</a>
   </main>
 </body>

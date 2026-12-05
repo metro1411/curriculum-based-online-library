@@ -26,11 +26,11 @@
   {% endif %}
 
   <section class="card card-pad mb-6">
-    <div class="section-header"><div><h2>What went live</h2><p>Each programme with its NTA levels and the award printed for each level.</p></div></div>
+    <div class="section-header"><div><h2>What went live</h2><p>Each programme with its levels and the award printed for each level.</p></div></div>
     {% for dept in outline %}
     <h3>{{ dept.name }} <small class="text-muted">· {{ dept.programmes|length }} programme{{ 's' if dept.programmes|length != 1 }} · {{ dept.modules }} modules</small></h3>
     <div class="responsive-table mb-6"><table class="data-table"><thead><tr><th>Programme</th><th>Levels</th><th>Modules</th></tr></thead><tbody>
-    {% for programme in dept.programmes %}<tr><td><strong>{{ programme.name }}</strong></td><td>{% for level in programme.levels %}<span class="badge">NTA {{ level.number }}{% if level.award %} · {{ level.award }}{% endif %}</span> {% endfor %}</td><td>{{ programme.modules }}</td></tr>{% endfor %}
+    {% for programme in dept.programmes %}<tr><td><strong>{{ programme.name }}</strong></td><td>{% for level in programme.levels %}<span class="badge">{{ institution.level_name }} {{ level.number }}{% if level.award %} · {{ level.award }}{% endif %}</span> {% endfor %}</td><td>{{ programme.modules }}</td></tr>{% endfor %}
     </tbody></table></div>
     {% endfor %}
   </section>

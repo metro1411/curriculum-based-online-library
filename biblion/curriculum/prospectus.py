@@ -29,6 +29,7 @@ from decimal import Decimal, InvalidOperation
 from biblion.extensions import db
 from biblion.files.extract import extract_text
 from biblion.audit import record_audit
+from biblion.integrations import webhooks
 from biblion.models import (
     AcademicYear, CurriculumEntry, CurriculumVersion, Department, DraftProgramme,
     LecturerAssignment, Module, ModulePrerequisite, NtaLevel, Programme, ProspectusChunk,
@@ -753,6 +754,7 @@ def publish_upload(file_storage, *, title, academic_year_label, user, allow_larg
                      target_label=version.label, actor=user, details={"errors": len(report.errors)})
         return version
     _swap(version, user)
+    webhooks.curriculum_published(version)
     return version
 
 
@@ -1016,6 +1018,7 @@ def undo_last_publish(*, user):
     version.undone_at = utcnow()
     record_audit("prospectus.undone", "CurriculumVersion", target_id=version.id,
                  target_label=version.label, actor=user)
+    webhooks.curriculum_undone(version)
     return version
 
 

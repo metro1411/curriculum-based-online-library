@@ -591,3 +591,9 @@
 .channel-status li span, .channel-status li small { display: block; }
 .channel-status li span { color: var(--text); font-size: 0.86rem; font-weight: 600; }
 .channel-status li small { color: var(--text-2); font-size: 0.78rem; }
+
+/* Phones: the top bar already has search, and an odd last stat fills its row. */
+@media (max-width: 480px) {
+  .dashboard-hero [data-open-palette] { display: none; }
+  .dashboard-stat-grid > .dashboard-stat:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}

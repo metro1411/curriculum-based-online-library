@@ -5,8 +5,7 @@
 <div class="container fade-in">
   <div class="page-header">
     <span class="page-header__eyebrow">{{ programme.name }}</span>
-    <h1>Choose your NTA level</h1>
-    <p>Select your current National Council for Technical Education (NTA) level.</p>
+    <h1>Choose your {{ institution.level_name|lower }}</h1>
   </div>
 
   <div class="entity-grid">
@@ -17,7 +16,7 @@
         {% if not level.is_active %}<span class="badge badge-coming-soon">Coming Soon</span>{% endif %}
       </div>
       <h3>{{ level.label }}</h3>{% if level.year_label %}<p class="text-muted text-small">{{ level.year_label }}</p>{% endif %}
-      <p>{{ 'Available for learning' if level.is_active else 'Coming soon' }}</p>
+      {% if not level.is_active %}<p>Coming soon</p>{% endif %}
     </a>
     {% endfor %}
   </div>

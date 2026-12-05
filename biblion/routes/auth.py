@@ -236,11 +236,11 @@ def register():
             if role == "lecturer":
                 flash("Your lecturer request has been submitted. You can sign in after Head of Department approval.", "success")
             elif role == "department_head":
-                flash("Department Head account activated securely. Please sign in.", "success")
+                flash("Head of Department account activated. Please sign in.", "success")
             elif role == "admin":
                 flash("Curriculum Administrator account activated. Please sign in.", "success")
             else:
-                flash("Your student account is ready. Please sign in to personalise your learning space.", "success")
+                flash("Your student account is ready. Please sign in.", "success")
             return redirect(url_for("auth.login"))
 
     return render_template("auth/register.html", departments=departments, programmes=programmes,

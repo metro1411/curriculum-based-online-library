@@ -8,7 +8,7 @@
 "use strict";
 
 var STATIC_CACHE = "biblion-static-v1";
-var OFFLINE_CACHE = "biblion-offline-v1";
+var OFFLINE_CACHE = "biblion-offline-v2";
 var OFFLINE_URL = "/offline";
 
 self.addEventListener("install", function (event) {

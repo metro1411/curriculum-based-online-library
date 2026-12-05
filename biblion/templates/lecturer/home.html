@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+{% import "partials/icons.html" as icons %}
+{% import "lecturer/_macros.html" as lw with context %}
+{% block title %}My modules | {{ app_name }}{% endblock %}
+
+{% macro search_results(results, claim_states) %}
+{% if results %}
+<ul class="lw-results">
+  {% for module in results %}{% set state = claim_states.get(module.id) %}
+  <li class="lw-result">
+    <div class="lw-result__body">
+      <strong>{{ lw.module_label(module) }}</strong>
+      <small>{{ lw.module_meta(module) }}</small>
+    </div>
+    {% if state in ('approved', 'pending') %}
+    <span class="badge {{ 'badge-teal' if state == 'approved' else 'badge-warning' }}">{{ 'Teaching' if state == 'approved' else 'Pending' }}</span>
+    {% else %}
+    <form method="POST" action="{{ url_for('lecturer.workspace') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="claim">
+      <input type="hidden" name="module_id" value="{{ module.id }}">
+      <button class="btn btn-secondary btn-sm" type="submit">{{ 'Claim again' if state == 'rejected' else 'Claim' }}</button>
+    </form>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="lw-muted">No published modules match.</p>
+{% endif %}
+{% endmacro %}
+
+{% block content %}
+<div class="container fade-in lw">
+  <div class="page-header page-header--split lw-head">
+    <div>
+      <span class="page-header__eyebrow">{{ institution.short_name }} · Lecturer</span>
+      <h1>My modules</h1>
+    </div>
+    {% if modules %}
+    <div class="hero-actions">
+      <a class="btn btn-secondary" href="#claim">{{ icons.icon('plus', size=16) }} Claim a module</a>
+      <a class="btn btn-primary" href="{{ url_for('lecturer.upload') }}">{{ icons.icon('upload', size=16) }} Upload</a>
+    </div>
+    {% endif %}
+  </div>
+
+  {% if claims %}
+  <section class="lw-claims" aria-label="Claims">
+    {% for claim in claims %}
+    <div class="lw-claim lw-claim--{{ claim.status }}">
+      <span class="badge {{ 'badge-warning' if claim.status == 'pending' else 'badge-neutral' }}">{{ 'Waiting for approval' if claim.status == 'pending' else 'Not approved' }}</span>
+      <strong>{{ lw.module_label(claim.module) }}</strong>
+      <small>{% if claim.rejection_reason %}{{ claim.rejection_reason }}{% else %}Sent {{ claim.created_at.strftime('%d %b %Y') }}{% endif %}</small>
+    </div>
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  {% if modules %}
+  <div class="lw-module-grid">
+    {% for module in modules %}{% set s = stats[module.id] %}
+    {% set home = url_for('lecturer.module_content', module_id=module.id) %}
+    <article class="card lw-module">
+      <a class="lw-module__link" href="{{ home }}">
+        <span class="lw-module__tags">
+          {% if module.code %}<span class="module-code">{{ module.code }}</span>{% endif %}
+          {% if not module.is_published %}<span class="badge badge-neutral">Not published</span>{% endif %}
+        </span>
+        <h2>{{ module.name }}</h2>
+        <small>{{ lw.module_meta(module) }}</small>
+      </a>
+      <dl class="lw-counts">
+        <div><dt>Resources</dt><dd>{{ s.resources }}{% if s.hidden %}<span class="lw-counts__note">{{ s.hidden }} hidden</span>{% endif %}</dd></div>
+        <div><dt>Topics</dt><dd>{{ s.topics }}</dd></div>
+        <div><dt>Students</dt><dd>{{ s.students }}</dd></div>
+        <div class="{{ 'is-alert' if s.questions }}"><dt>Open questions</dt><dd>{{ s.questions }}</dd></div>
+      </dl>
+      <p class="lw-module__updated">{{ icons.icon('clock', size=13) }} {{ 'Updated ' ~ s.updated.strftime('%d %b %Y') if s.updated else 'Nothing added yet' }}</p>
+      <div class="lw-quick">
+        <a class="btn btn-primary btn-sm" href="{{ home }}#upload">{{ icons.icon('upload', size=14) }} Upload</a>
+        <a class="btn btn-ghost btn-sm" href="{{ home }}#topics">{{ icons.icon('layers', size=14) }} Topics</a>
+        <a class="btn btn-ghost btn-sm" href="{{ home }}#questions">{{ icons.icon('help-circle', size=14) }} Questions{% if s.questions %} <span class="lw-pill">{{ s.questions }}</span>{% endif %}</a>
+        <a class="btn btn-ghost btn-sm" href="{{ home }}#announcements">{{ icons.icon('megaphone', size=14) }} Announce</a>
+        <a class="btn btn-ghost btn-sm" href="{{ home }}#students">{{ icons.icon('users', size=14) }} Students</a>
+        <a class="btn btn-ghost btn-sm" href="{{ url_for('ai.assistant', module_id=module.id) }}">{{ icons.icon('sparkles', size=14) }} {{ ai_name }}</a>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="card empty-state lw-empty">
+    <span class="empty-state__icon">{{ icons.icon('layers', size=28) }}</span>
+    <h2>Claim the modules you teach</h2>
+    <p>Search below and send a claim. Once your Head of Department approves it, the module appears here with upload, topics and questions.</p>
+  </div>
+  {% endif %}
+
+  <section class="card card-pad lw-claim-box" id="claim">
+    <div class="section-header"><div><h2>Claim a module</h2><p class="section-desc">Published modules in your department. Your Head of Department approves each claim.</p></div></div>
+    {% if current_user.department_id %}
+    <form method="GET" action="{{ url_for('lecturer.dashboard', _anchor='claim') }}" class="lw-search" role="search" data-module-search data-endpoint="{{ url_for('lecturer.search_modules') }}" data-claim-action="{{ url_for('lecturer.workspace') }}">
+      <label class="sr-only" for="claim-search">Search modules</label>
+      <span class="lw-search__icon">{{ icons.icon('search', size=16) }}</span>
+      <input class="form-input" id="claim-search" type="search" name="q" value="{{ search }}" placeholder="Module name, code or programme" autocomplete="off" maxlength="100">
+      <button class="btn btn-secondary" type="submit">Search</button>
+    </form>
+    <div class="lw-search-results" data-search-results aria-live="polite">
+      {% if results is not none %}{{ search_results(results, claim_states) }}{% endif %}
+    </div>
+    <p class="form-hint">Shows up to {{ search_limit }} matches. Type more of the name to narrow it down.</p>
+    {% else %}
+    <p class="lw-muted">Your account has no department yet. Ask your Head of Department to set it.</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}<script src="{{ asset_url('js/lecturer.js') }}" defer></script>{% endblock %}

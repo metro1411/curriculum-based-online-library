@@ -275,24 +275,26 @@ def save_resource(resource_id):
 
 @student_bp.route("/search")
 def search():
-    query = (request.args.get("q") or "").strip()
+    query = (request.args.get("q") or "").strip()[:100]
     resources = []
     modules = []
     if query:
-        like = f"%{query}%"
+        like = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        live = db.and_(Module.is_active.is_(True), Module.publication_status == "published")
         resource_query = Resource.query.join(Module).join(Semester).join(NtaLevel).filter(
-            Resource.verification_status == "verified"
+            Resource.verification_status == "verified", live
         )
-        module_query = Module.query.join(Semester).join(NtaLevel)
+        module_query = Module.query.join(Semester).join(NtaLevel).filter(live)
         if current_user.programme_id:
             resource_query = resource_query.filter(NtaLevel.programme_id == current_user.programme_id)
             module_query = module_query.filter(NtaLevel.programme_id == current_user.programme_id)
         resources = resource_query.filter(db.or_(
-            Resource.title.ilike(like), Resource.description.ilike(like),
+            Resource.title.ilike(like, escape="\\"), Resource.description.ilike(like, escape="\\"),
         )).order_by(Resource.created_at.desc()).limit(24).all()
         modules = module_query.filter(db.or_(
-            Module.name.ilike(like), Module.description.ilike(like)
-        )).all()
+            Module.name.ilike(like, escape="\\"), Module.code.ilike(like, escape="\\"),
+            Module.description.ilike(like, escape="\\"),
+        )).order_by(Module.name).limit(24).all()
     return render_template("student/search.html", query=query, resources=resources, modules=modules)
 
 

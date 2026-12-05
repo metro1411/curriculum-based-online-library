@@ -1,34 +1,58 @@
 {% extends "base.html" %}
-{% block title %}{{ student.full_name }} · academic context | {{ app_name }}{% endblock %}
+{% import "partials/icons.html" as icons %}
+{% import "department/_macros.html" as gov %}
+{% block title %}{{ student.full_name }} · placement | {{ app_name }}{% endblock %}
 {% block content %}
-<div class="container fade-in">
-  <div class="page-header page-header--split"><div><span class="page-header__eyebrow"><a href="{{ url_for(area ~ '.students') }}">Students</a></span><h1>{{ student.full_name }}</h1><p>{{ student.registration_number or student.email }} · Source: {{ context.source_label }}{% if context.last_synced_at %} · last SOMA sync {{ context.last_synced_at.strftime('%d %b %Y %H:%M') }}{% endif %}</p></div>
-    <form method="POST" action="{{ url_for(area ~ '.student_soma_sync', user_id=student.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-secondary">Sync from SOMA</button></form></div>
+{% set level_name = institution.level_name %}
+<div class="container fade-in gov-page">
+  <header class="page-header page-header--split">
+    <div>
+      <span class="page-header__eyebrow"><a href="{{ url_for(area ~ '.students') }}">{{ icons.icon('arrow-left', size=13) }} Students</a></span>
+      <h1>{{ student.full_name }}</h1>
+      <p>{{ student.registration_number or student.email }}{% if student.department %} · {{ student.department.name }}{% endif %} · Source: {{ context.source_label }}{% if context.last_synced_at %} · last SOMA sync {{ context.last_synced_at.strftime('%d %b %Y %H:%M') }}{% endif %}</p>
+    </div>
+    <form method="POST" action="{{ url_for(area ~ '.student_soma_sync', user_id=student.id) }}">{{ gov.csrf() }}<button class="btn btn-secondary">{{ icons.icon('refresh', size=15) }} Sync from SOMA</button></form>
+  </header>
 
-  <div class="curriculum-admin-grid">
-    <section class="card card-pad">
-      <div class="section-header"><div><h2>Placement</h2></div></div>
-      <form method="POST" data-curriculum-form><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <div class="form-grid form-grid--two">
-          <div class="form-group"><label class="form-label" for="programme_id">Programme</label><select class="form-select" id="programme_id" name="programme_id" data-programme required><option value="">Select programme</option>{% for programme in programmes %}<option value="{{ programme.id }}" {{ 'selected' if programme.id == student.programme_id }}>{{ programme.department.name }} · {{ programme.name }}</option>{% endfor %}</select></div>
-          <div class="form-group"><label class="form-label" for="nta_level_id">NTA level</label><select class="form-select" id="nta_level_id" name="nta_level_id" data-level required><option value="">Select level</option>{% for programme in programmes %}{% for level in programme.nta_levels %}<option value="{{ level.id }}" data-programme-id="{{ programme.id }}" {{ 'selected' if level.id == student.nta_level_id }}>{{ level.display_label }}</option>{% endfor %}{% endfor %}</select></div>
-          <div class="form-group"><label class="form-label" for="semester_id">Semester</label><select class="form-select" id="semester_id" name="semester_id" data-semester required><option value="">Select semester</option>{% for programme in programmes %}{% for level in programme.nta_levels %}{% for semester in level.semesters %}<option value="{{ semester.id }}" data-level-id="{{ level.id }}" {{ 'selected' if semester.id == student.semester_id }}>{{ semester.label }}</option>{% endfor %}{% endfor %}{% endfor %}</select></div>
-          <div class="form-group"><label class="form-label" for="academic_year_id">Academic year</label><select class="form-select" id="academic_year_id" name="academic_year_id" required><option value="">Select year</option>{% for year in academic_years %}<option value="{{ year.id }}" {{ 'selected' if year.id == student.academic_year_id }}>{{ year.department.name }} · {{ year.label }}{{ ' · current' if year.is_current }}</option>{% endfor %}</select></div>
-        </div>
-        <fieldset class="form-group"><legend class="form-label">Registered modules</legend>
-          {% for module in modules %}<label class="form-check"><input type="checkbox" name="module_ids" value="{{ module.id }}" {{ 'checked' if module.id in registered_ids }}> {{ module.code or 'Code pending' }} · {{ module.name }} <small>({{ module.semester.nta_level.label }} · {{ module.semester.label }}{{ ' · ' ~ module.academic_year.label if module.academic_year }})</small></label>{% else %}<p class="form-hint">Save a programme first.</p>{% endfor %}
-        </fieldset>
-        <button class="btn btn-primary">Save placement</button>
-      </form>
-    </section>
-    <section class="card card-pad">
-      <div class="section-header"><div><h2>What the student sees</h2></div></div>
-      <p><strong>{{ context.programme.name if context.programme else 'Programme not set' }}</strong><br>{{ context.level.display_label if context.level else 'Level not set' }} · {{ context.semester.label if context.semester else 'Semester not set' }} · {{ context.academic_year.label if context.academic_year else 'Year not set' }}</p>
-      <p class="form-hint">{{ 'Registered modules' if context.modules_from_registration else 'No registrations; semester modules are shown.' }}</p>
-      <ul>{% for module in context.modules %}<li>{{ module.code or 'Code pending' }} · {{ module.name }}</li>{% else %}<li>No modules.</li>{% endfor %}</ul>
-      <h3 class="mt-4">SOMA sync history</h3>
-      {% for log in sync_logs %}<div class="insight-list-item"><span class="rank">{{ log.status[:1]|upper }}</span><div><strong>{{ log.status|replace('_', ' ')|title }}</strong><small>{{ log.created_at.strftime('%d %b %Y · %H:%M') }} · {{ log.message }}</small></div></div>{% else %}<p>No sync attempts.</p>{% endfor %}
-    </section>
+  <div class="gov-edit-layout">
+    <form method="POST" class="card card-pad" data-gov-cascade>
+      {{ gov.csrf() }}
+      <h2 class="gov-aside__title">Placement</h2>
+      <div class="form-grid form-grid--two">
+        <div class="form-group"><label class="form-label" for="programme_id">Programme</label>
+          <select class="form-select" id="programme_id" name="programme_id" data-gov-programme required><option value="">Select programme</option>{% for programme in programmes %}<option value="{{ programme.id }}" data-department-id="{{ programme.department_id }}"{{ ' selected' if programme.id == student.programme_id }}>{% if area == 'admin' %}{{ programme.department.name }} · {% endif %}{{ programme.name }}</option>{% endfor %}</select></div>
+        <div class="form-group"><label class="form-label" for="academic_year_id">Academic year</label>
+          <select class="form-select" id="academic_year_id" name="academic_year_id" data-gov-year required><option value="">Select year</option>{% for year in academic_years %}<option value="{{ year.id }}" data-department-id="{{ year.department_id }}"{{ ' selected' if year.id == student.academic_year_id }}>{{ year.label }}{{ ' · current' if year.is_current }}{% if area == 'admin' %} · {{ year.department.name }}{% endif %}</option>{% endfor %}</select></div>
+        <div class="form-group"><label class="form-label" for="nta_level_id">{{ level_name }}</label>
+          <select class="form-select" id="nta_level_id" name="nta_level_id" data-gov-level required><option value="">Select level</option>{% for programme in programmes %}{% for level in programme.nta_levels %}<option value="{{ level.id }}" data-programme-id="{{ programme.id }}"{{ ' selected' if level.id == student.nta_level_id }}>{{ level_name }} {{ level.level_number }}{% if level.year_label %} · {{ level.year_label }}{% endif %}</option>{% endfor %}{% endfor %}</select></div>
+        <div class="form-group"><label class="form-label" for="semester_id">Semester</label>
+          <select class="form-select" id="semester_id" name="semester_id" data-gov-semester required><option value="">Select semester</option>{% for programme in programmes %}{% for level in programme.nta_levels %}{% for semester in level.semesters %}<option value="{{ semester.id }}" data-level-id="{{ level.id }}"{{ ' selected' if semester.id == student.semester_id }}>{{ semester.label }}</option>{% endfor %}{% endfor %}{% endfor %}</select></div>
+      </div>
+      <fieldset class="form-group gov-module-picks">
+        <legend class="form-label">Registered modules <span class="gov-muted">(optional; without any, the student sees every module of their semester)</span></legend>
+        {% for module in modules %}
+        <label class="form-check" data-level-number="{{ module.semester.nta_level.level_number }}"><input type="checkbox" name="module_ids" value="{{ module.id }}"{{ ' checked' if module.id in registered_ids }}> <span><b>{{ module.code or 'Code pending' }}</b> {{ module.name }} <small>{{ level_name }} {{ module.semester.nta_level.level_number }} · {{ module.semester.label }}</small></span></label>
+        {% else %}
+        <p class="form-hint">Save a programme first; its modules then appear here.</p>
+        {% endfor %}
+      </fieldset>
+      <button class="btn btn-primary">Save placement</button>
+    </form>
+
+    <aside class="gov-aside">
+      <section class="card card-pad">
+        <h2 class="gov-aside__title">What the student sees</h2>
+        <p><strong>{{ context.programme.name if context.programme else 'Programme not set' }}</strong><br>
+          <span class="gov-muted">{{ (level_name ~ ' ' ~ context.level.level_number) if context.level else 'Level not set' }} · {{ context.semester.label if context.semester else 'Semester not set' }} · {{ context.academic_year.label if context.academic_year else 'Year not set' }}</span></p>
+        <p class="form-hint">{{ 'Registered modules:' if context.modules_from_registration else 'No registrations, so every module of the semester:' }}</p>
+        <ul class="gov-plain-list">{% for module in context.modules %}<li><b>{{ module.code or 'Code pending' }}</b> {{ module.name }}</li>{% else %}<li class="gov-muted">No modules.</li>{% endfor %}</ul>
+      </section>
+      <section class="card card-pad">
+        <h2 class="gov-aside__title">SOMA sync history</h2>
+        {% for log in sync_logs %}<div class="insight-list-item"><span class="rank">{{ log.status[:1]|upper }}</span><div><strong>{{ log.status|replace('_', ' ')|capitalize }}</strong><small>{{ log.created_at.strftime('%d %b %Y · %H:%M') }} · {{ log.message }}</small></div></div>{% else %}<p class="gov-empty-line">No sync attempts.</p>{% endfor %}
+      </section>
+    </aside>
   </div>
 </div>
 {% endblock %}
+{% block extra_scripts %}<script src="{{ asset_url('js/governance.js') }}" defer></script>{% endblock %}

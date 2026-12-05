@@ -122,3 +122,21 @@ def test_ai_conversations_are_private_to_their_owner(student, new_student, seede
     other = student.get(f"/ai?conversation_id={conversation_id}")
     assert other.status_code == 200
     assert b"Private learner answer" not in other.data
+
+
+def test_search_matches_module_codes_and_hides_archived(app, student):
+    from biblion.models import Module, NtaLevel, Semester
+    with app.app_context():
+        user = User.query.filter_by(email="student@dit.ac.tz").one()
+        in_programme = Module.query.join(Semester).join(NtaLevel).filter(
+            NtaLevel.programme_id == user.programme_id)
+        live = in_programme.filter(Module.is_active.is_(True), Module.publication_status == "published").first()
+        archived = in_programme.filter(Module.publication_status != "published").first()
+        live_code, live_name = (live.code or live.name), live.name
+        archived_code = archived.code if archived else None
+        live_codes = {m.code for m in in_programme.filter(Module.publication_status == "published") if m.code}
+    assert live_name in student.get(f"/search?q={live_code}").get_data(as_text=True)
+    if archived_code and archived_code not in live_codes:
+        assert f"{archived_code} ·" not in student.get(f"/search?q={archived_code}").get_data(as_text=True)
+    assert student.get("/search?q=%25%25%25").status_code == 200
+    assert student.get("/search?q=" + "x" * 500).status_code == 200

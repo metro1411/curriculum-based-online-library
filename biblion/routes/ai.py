@@ -1,39 +1,68 @@
 """
 routes/ai.py
 ------------
-The Biblion AI learning assistant: chat page, the AJAX "ask" endpoint, and
-conversation history management. All heavy lifting (retrieval + Gemini
-call + fallback) lives in ai_engine.py; this module wires it to the
-student's session and the database.
+The Biblion AI space: the chat page, the JSON ask/regenerate endpoints and
+conversation management. Students get learning modes grounded in their own
+curriculum; lecturers get teaching modes grounded only in the modules they
+are approved to teach. Retrieval, prompting and the provider call live in
+biblion.ai; this module wires them to the signed-in user and the database.
+
+Every JSON endpoint answers with JSON, including on provider or database
+failures, so the chat never shows a server error page.
 """
 
-from flask import (
-    Blueprint, render_template, request, jsonify, redirect, url_for, flash, abort,
-)
-from flask_login import login_required, current_user
+import logging
 
-from biblion.curriculum import student_context as academic_context
-from biblion.ai import engine as ai_engine
-from biblion.ai import curriculum_context
-from biblion.extensions import db
-from biblion.models import (
-    Module, Resource, Semester, AIConversation, AIMessage, StudentPreference,
-    AIAnswerFeedback, utcnow,
+from flask import (
+    Blueprint, abort, flash, jsonify, redirect, render_template, request, url_for,
 )
-from biblion.learning.insights import record_learning_event
+from flask_login import current_user, login_required
+
+from biblion.ai import curriculum_context
+from biblion.ai import engine as ai_engine
+from biblion.curriculum import student_context as academic_context
+from biblion.extensions import db
 from biblion.learning.activity import is_academic_question
+from biblion.learning.insights import record_learning_event
+from biblion.models import (
+    AIAnswerFeedback, AIConversation, AIMessage, LecturerAssignment, Module, Resource, Semester,
+    StudentPreference, Topic, utcnow,
+)
+from biblion.permissions import lecturer_teaches_module
 
 ai_bp = Blueprint("ai", __name__, url_prefix="/ai")
+logger = logging.getLogger("biblion.routes.ai")
+
+MAX_QUESTION_CHARS = 4000
 
 
 @ai_bp.before_request
 @login_required
 def require_student_role():
-    if not current_user.is_student:
+    """Students and lecturers use the AI space; other roles do not."""
+    if not (current_user.is_student or current_user.is_lecturer):
         abort(403)
 
 
-def _active_modules():
+def _audience():
+    return "lecturer" if current_user.is_lecturer else "student"
+
+
+def _error(message, status):
+    return jsonify(ok=False, error=message), status
+
+
+# ---------------------------------------------------------------------------
+# Scope: which modules and resources the signed-in user may ground answers in
+# ---------------------------------------------------------------------------
+
+def _taught_modules():
+    assignments = (LecturerAssignment.query.filter_by(lecturer_id=current_user.id, status="approved")
+                   .order_by(LecturerAssignment.id).all())
+    return [a.module for a in assignments if a.module is not None and a.module.is_active]
+
+
+def _student_modules():
     registered = academic_context.registered_modules(current_user)
     if registered:
         return sorted(registered, key=lambda m: (m.module_type != "core", m.display_order))
@@ -56,8 +85,12 @@ def _active_modules():
     return sorted(active_semester.modules, key=lambda m: m.display_order) if active_semester else []
 
 
+def _active_modules():
+    return _taught_modules() if current_user.is_lecturer else _student_modules()
+
+
 def _student_can_use_module(module):
-    """AI context stays inside the student's Electrical Engineering programme."""
+    """A student's AI context stays inside their own programme and semester."""
     if not module:
         return False
     if academic_context.is_registered(current_user, module):
@@ -76,25 +109,86 @@ def _student_can_use_module(module):
     return bool(current_user.semester_id and module.semester_id == current_user.semester_id)
 
 
+def _can_use_module(module):
+    if module is None:
+        return False
+    if current_user.is_lecturer:
+        return bool(module.is_active) and lecturer_teaches_module(current_user, module.id)
+    return _student_can_use_module(module)
+
+
+def _can_use_resource(resource):
+    if resource is None:
+        return False
+    if current_user.is_lecturer:
+        return _can_use_module(resource.module)
+    return resource.is_verified and _student_can_use_module(resource.module)
+
+
+def _modes():
+    return ai_engine.modes_for(_audience())
+
+
+def _resource_mode():
+    return "summarize_resource" if current_user.is_lecturer else "ask_resource"
+
+
+def _to_int(value):
+    try:
+        return int(value) if value not in (None, "") else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _own_conversation(conversation_id):
+    if not conversation_id:
+        return None
+    return AIConversation.query.filter_by(id=conversation_id, student_id=current_user.id).first()
+
+
+# ---------------------------------------------------------------------------
+# Payloads
+# ---------------------------------------------------------------------------
+
+def _resource_url(resource_id):
+    if current_user.is_lecturer:
+        return url_for("lecturer.manage_resources")
+    return url_for("student.resource_view", resource_id=resource_id)
+
+
 def _sources_payload(sources):
     return [
-        {
-            "id": resource.id,
-            "title": resource.title,
-            "type": resource.type_label,
-            "verified": resource.is_verified,
-            "url": url_for("student.resource_view", resource_id=resource.id),
-        }
-        for resource in sources
+        {"id": r.id, "title": r.title, "type": r.type_label, "verified": r.is_verified, "url": _resource_url(r.id)}
+        for r in sources
     ]
 
 
 def _web_sources_payload(sources):
-    return [
-        {"title": source["title"], "url": source["url"]}
-        for source in (sources or [])
-        if source.get("title") and source.get("url")
-    ]
+    return [{"title": s["title"], "url": s["url"]} for s in (sources or []) if s.get("title") and s.get("url")]
+
+
+def _answer_payload(result, message_id):
+    return {
+        "ok": True,
+        "answer_html": result["answer_html"],
+        "message_id": message_id,
+        "mode": result.get("mode"),
+        "sources": _sources_payload(result["sources"]),
+        "web_sources": _web_sources_payload(result.get("web_sources")),
+        "general_guidance": result["general_guidance"],
+        "web_grounded": result.get("web_grounded", False),
+        "followups": result.get("followups", []),
+        "context_label": result.get("context_label"),
+        "context_label_text": result.get("context_label_text"),
+        "curriculum_context": result.get("curriculum_context"),
+        "curriculum_sources": result.get("curriculum_sources", []),
+        "prospectus_sources": result.get("prospectus_sources", []),
+    }
+
+
+def _stored_sources_json(result):
+    return ai_engine.sources_to_json(result["sources"], result.get("web_sources"),
+                                     result.get("prospectus_sources"), result.get("curriculum_sources"))
 
 
 def _make_title(question):
@@ -104,49 +198,83 @@ def _make_title(question):
     return question[:60].rsplit(" ", 1)[0] + "…"
 
 
+def _example_prompts(audience, modules, selected_module):
+    """Starter prompts built from the user's real modules and topics (never invented)."""
+    module = selected_module or (modules[0] if modules else None)
+    topics = []
+    if module is not None:
+        topics = (Topic.query.filter_by(module_id=module.id, is_published=True)
+                  .order_by(Topic.display_order, Topic.id).limit(2).all())
+    subject = topics[0].title if topics else (module.name if module else None)
+    if audience == "lecturer":
+        if module is None:
+            return [
+                {"mode": "lesson_plan", "title": "Plan a lesson", "text": "Plan a 2-hour practical lesson on Ohm's law."},
+                {"mode": "objectives", "title": "Learning objectives", "text": "Write learning objectives for an introductory lab session."},
+                {"mode": "assessment", "title": "Assessment", "text": "Set a 20-mark test with a marking scheme on basic circuit theory."},
+            ]
+        return [
+            {"mode": "lesson_plan", "title": "Plan a lesson", "text": f"Plan a 2-hour lesson on {subject}."},
+            {"mode": "objectives", "title": "Learning objectives", "text": f"Write learning objectives for {subject}."},
+            {"mode": "assessment", "title": "Assessment", "text": f"Set a 20-mark test on {module.name} with a marking scheme."},
+            {"mode": "explain_students", "title": "Explain for students", "text": f"Explain {subject} for my students."},
+        ]
+    if module is None:
+        return [
+            {"mode": "explain", "title": "My programme", "text": "Which modules are in my programme this semester?"},
+            {"mode": "explain", "title": "Exam rules", "text": "What happens if I miss an end of semester examination?"},
+            {"mode": "explain", "title": "GPA", "text": "How is the GPA computed?"},
+        ]
+    return [
+        {"mode": "explain", "title": "Explain", "text": f"Explain {subject} step by step."},
+        {"mode": "quiz", "title": "Quiz me", "text": f"Quiz me on {module.name}."},
+        {"mode": "revision", "title": "Revision sheet", "text": f"Make a revision sheet for {module.name}."},
+        {"mode": "explain", "title": "Exam rules", "text": "What happens if I miss an end of semester examination?"},
+    ]
+
+
+# ---------------------------------------------------------------------------
+# Page
+# ---------------------------------------------------------------------------
+
 @ai_bp.route("")
 def assistant():
+    audience = _audience()
+    modes = _modes()
     modules = _active_modules()
-    conversations = (
-        AIConversation.query.filter_by(student_id=current_user.id)
-        .order_by(AIConversation.updated_at.desc())
-        .all()
-    )
+    conversations = (AIConversation.query.filter_by(student_id=current_user.id)
+                     .order_by(AIConversation.updated_at.desc()).limit(200).all())
 
-    active_conversation = None
-    conversation_id = request.args.get("conversation_id", type=int)
-    if conversation_id:
-        active_conversation = AIConversation.query.filter_by(
-            id=conversation_id, student_id=current_user.id
-        ).first()
-
-    selected_module = None
-    selected_resource = None
-    selected_mode = request.args.get("mode", ai_engine.DEFAULT_MODE)
+    active_conversation = _own_conversation(request.args.get("conversation_id", type=int))
+    selected_module = selected_resource = None
+    selected_mode = request.args.get("mode") or ai_engine.default_mode_for(audience)
 
     if active_conversation:
-        selected_module = active_conversation.module
+        if active_conversation.module is not None and _can_use_module(active_conversation.module):
+            selected_module = active_conversation.module
         selected_mode = active_conversation.mode
     else:
         module_id = request.args.get("module_id", type=int)
         resource_id = request.args.get("resource_id", type=int)
         if resource_id:
-            selected_resource = db.session.get(Resource, resource_id)
-            if selected_resource and selected_resource.is_verified and _student_can_use_module(selected_resource.module):
-                selected_module = selected_resource.module
-                selected_mode = "ask_resource"
-            else:
-                selected_resource = None
+            resource = db.session.get(Resource, resource_id)
+            if _can_use_resource(resource):
+                selected_resource = resource
+                selected_module = resource.module
+                selected_mode = _resource_mode()
         elif module_id:
-            selected_module = db.session.get(Module, module_id)
+            module = db.session.get(Module, module_id)
+            selected_module = module if _can_use_module(module) else None
 
-    if selected_mode not in ai_engine.MODE_LABELS:
-        selected_mode = ai_engine.DEFAULT_MODE
+    if selected_mode not in modes:
+        selected_mode = ai_engine.default_mode_for(audience)
 
     chat_messages = []
     if active_conversation:
         for m in active_conversation.messages:
             archive_sources, web_sources = ai_engine.split_sources(m.sources_json)
+            for source in archive_sources:
+                source["url"] = _resource_url(source["id"])
             chat_messages.append({
                 "id": m.id,
                 "role": m.role,
@@ -155,226 +283,240 @@ def assistant():
                 "sources": archive_sources,
                 "web_sources": web_sources,
                 "prospectus_sources": ai_engine.prospectus_sources_from_json(m.sources_json),
+                "curriculum_sources": ai_engine.curriculum_sources_from_json(m.sources_json),
                 "general_guidance": m.general_guidance,
                 "context_label": m.context_label,
                 "context_label_text": curriculum_context.CONTEXT_LABELS.get(m.context_label or ""),
             })
 
-    preference = StudentPreference.query.filter_by(student_id=current_user.id).first()
-    if preference is None:
-        preference = StudentPreference(student_id=current_user.id)
-        db.session.add(preference)
-        db.session.commit()
+    response_style = "guided"
+    if audience == "student":
+        preference = StudentPreference.query.filter_by(student_id=current_user.id).first()
+        if preference is None:
+            preference = StudentPreference(student_id=current_user.id)
+            db.session.add(preference)
+            try:
+                db.session.commit()
+            except Exception:  # noqa: BLE001 - preferences are optional
+                db.session.rollback()
+        response_style = preference.response_style or "guided"
+        curriculum = curriculum_context.build_context(student=current_user, module=selected_module)
+    else:
+        curriculum = curriculum_context.build_lecturer_context(current_user, selected_module)
 
     return render_template(
         "student/ai_assistant.html",
+        audience=audience,
         ai_available=ai_engine.is_available(),
         modules=modules,
-        modes=ai_engine.MODE_LABELS,
+        modes=modes,
         conversations=conversations,
         active_conversation=active_conversation,
         selected_module=selected_module,
         selected_resource=selected_resource,
         selected_mode=selected_mode,
+        resource_mode=_resource_mode(),
         chat_messages=chat_messages,
-        preference=preference,
-        curriculum=curriculum_context.build_context(student=current_user, module=selected_module),
+        response_style=response_style,
+        curriculum=curriculum,
+        example_prompts=_example_prompts(audience, modules, selected_module),
     )
+
+
+# ---------------------------------------------------------------------------
+# Ask / regenerate
+# ---------------------------------------------------------------------------
+
+def _validated_mode(raw):
+    """(mode, error_response). Each role may only use its own modes."""
+    audience = _audience()
+    mode = raw or ai_engine.default_mode_for(audience)
+    if mode in _modes():
+        return mode, None
+    if mode in ai_engine.ALL_MODE_LABELS:
+        who = "lecturers" if audience == "student" else "students"
+        return None, _error(f"That mode is only available to {who}.", 403)
+    return ai_engine.default_mode_for(audience), None
+
+
+def _response_style(raw):
+    return raw if raw in ai_engine.RESPONSE_STYLES else "guided"
 
 
 @ai_bp.route("/ask", methods=["POST"])
 def ask():
     if not ai_engine.is_available():
-        return jsonify(ok=False, error=ai_engine.UNAVAILABLE_MESSAGE), 503
+        return _error(ai_engine.UNAVAILABLE_MESSAGE, 503)
 
-    data = request.get_json(silent=True) or {}
-    question = (data.get("message") or "").strip()
-    mode = data.get("mode") or ai_engine.DEFAULT_MODE
-    module_id = data.get("module_id")
-    resource_id = data.get("resource_id")
-    conversation_id = data.get("conversation_id")
-    response_style = data.get("response_style") or "guided"
-    if response_style not in {"guided", "simple", "detailed", "exam"}:
-        response_style = "guided"
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        data = {}
+    question = data.get("message") if isinstance(data.get("message"), str) else ""
+    question = question.strip()
+    mode, problem = _validated_mode(data.get("mode"))
+    if problem:
+        return problem
+    response_style = _response_style(data.get("response_style"))
 
     attachment = None
     if data.get("attachment"):
         try:
             attachment = ai_engine.read_attachment(data["attachment"])
         except ValueError as error:
-            return jsonify(ok=False, error=str(error)), 400
+            return _error(str(error), 400)
         question = question or "Explain this attachment."
     if not question:
-        return jsonify(ok=False, error="Please type a question or request first."), 400
-    if len(question) > 4000:
-        return jsonify(ok=False, error="That message is too long. Please shorten it."), 400
+        return _error("Please type a question or request first.", 400)
+    if len(question) > MAX_QUESTION_CHARS:
+        return _error("That message is too long. Please shorten it.", 400)
 
+    module_id, resource_id = _to_int(data.get("module_id")), _to_int(data.get("resource_id"))
     module = db.session.get(Module, module_id) if module_id else None
     resource = db.session.get(Resource, resource_id) if resource_id else None
-    if resource and not resource.is_verified:
-        return jsonify(ok=False, error="That resource is not available for student study yet."), 404
+    if module_id and module is None:
+        return _error("That module was not found.", 404)
+    if resource_id and (resource is None or not _can_use_resource(resource)):
+        return _error("That resource is not available to you.", 404)
     if resource and module is None:
         module = resource.module
     if resource and module and resource.module_id != module.id:
-        return jsonify(ok=False, error="The selected resource does not belong to this module."), 400
-    if module and not _student_can_use_module(module):
-        return jsonify(ok=False, error="Choose a module from your current academic semester."), 403
+        return _error("The selected resource does not belong to this module.", 400)
+    if module and not _can_use_module(module):
+        if current_user.is_lecturer:
+            return _error("Choose one of the modules you are approved to teach.", 403)
+        return _error("Choose a module from your current academic semester.", 403)
 
-    conversation = None
-    history = []
-    if conversation_id:
-        conversation = AIConversation.query.filter_by(
-            id=conversation_id, student_id=current_user.id
-        ).first()
-        if conversation:
-            history = [{"role": m.role, "content": m.content} for m in conversation.messages]
+    conversation = _own_conversation(_to_int(data.get("conversation_id")))
+    history = [{"role": m.role, "content": m.content} for m in conversation.messages] if conversation else []
 
-    preference = StudentPreference.query.filter_by(student_id=current_user.id).first()
-    if preference is None:
-        preference = StudentPreference(student_id=current_user.id)
-        db.session.add(preference)
-    preference.response_style = response_style
+    if current_user.is_student:
+        preference = StudentPreference.query.filter_by(student_id=current_user.id).first()
+        if preference is None:
+            preference = StudentPreference(student_id=current_user.id)
+            db.session.add(preference)
+        preference.response_style = response_style
 
-    result = ai_engine.ask(
-        mode=mode, question=question, module=module, resource=resource,
-        history=history, student=current_user, response_style=response_style, attachment=attachment,
-    )
-
-    if not result["ok"]:
-        return jsonify(ok=False, error=result["error"]), 503
-    if attachment is not None:
-        question = f"{question}\n\n[Attached: {attachment[2]}]"
-
-    if conversation is None:
-        conversation = AIConversation(
-            student_id=current_user.id,
-            module_id=module.id if module else None,
-            title=_make_title(question),
-            mode=mode,
+    try:
+        result = ai_engine.ask(
+            mode=mode, question=question, module=module, resource=resource,
+            history=history, student=current_user, response_style=response_style, attachment=attachment,
         )
-        db.session.add(conversation)
-        db.session.flush()
-    else:
-        conversation.mode = mode
-        if module is not None:
-            conversation.module_id = module.id
+    except Exception:  # noqa: BLE001 - ai_engine.ask should never raise; belt and braces
+        logger.exception("AI ask failed")
+        result = {"ok": False, "error": ai_engine.GENERIC_ERROR_MESSAGE}
+    if not result.get("ok"):
+        db.session.rollback()
+        return _error(result.get("error") or ai_engine.GENERIC_ERROR_MESSAGE, 503)
 
-    db.session.add(AIMessage(conversation_id=conversation.id, role="user", content=question))
-    assistant_message = AIMessage(
-        conversation_id=conversation.id, role="assistant",
-        content=result["answer_text"], content_html=result["answer_html"],
-        sources_json=ai_engine.sources_to_json(result["sources"], result.get("web_sources"),
-                                                result.get("prospectus_sources")),
-        general_guidance=result["general_guidance"],
-        context_label=result.get("context_label"),
-    )
-    db.session.add(assistant_message)
-    event_module = module or next(iter(_active_modules()), None)
-    if event_module and is_academic_question(
-        question, has_module_context=bool(module)
-    ):
+    stored_question = f"{question}\n\n[Attached: {attachment[2]}]" if attachment is not None else question
+    try:
+        if conversation is None:
+            conversation = AIConversation(student_id=current_user.id, module_id=module.id if module else None,
+                                          title=_make_title(stored_question), mode=mode)
+            db.session.add(conversation)
+            db.session.flush()
+        else:
+            conversation.mode = mode
+            conversation.updated_at = utcnow()
+            if module is not None:
+                conversation.module_id = module.id
+
+        db.session.add(AIMessage(conversation_id=conversation.id, role="user", content=stored_question))
+        assistant_message = AIMessage(
+            conversation_id=conversation.id, role="assistant",
+            content=result["answer_text"], content_html=result["answer_html"],
+            sources_json=_stored_sources_json(result),
+            general_guidance=result["general_guidance"],
+            context_label=result.get("context_label"),
+        )
+        db.session.add(assistant_message)
+        if current_user.is_student:
+            _record_question(question, module)
+        db.session.commit()
+    except Exception:  # noqa: BLE001
+        db.session.rollback()
+        logger.exception("Could not save the AI conversation")
+        return _error("The answer could not be saved. Please try again.", 503)
+
+    payload = _answer_payload(result, assistant_message.id)
+    payload.update(conversation_id=conversation.id, conversation_title=conversation.title)
+    return jsonify(payload)
+
+
+def _record_question(question, module):
+    event_module = module or next(iter(_student_modules()), None)
+    if event_module and is_academic_question(question, has_module_context=bool(module)):
         record_learning_event(
-            current_user.id,
-            event_module.id,
-            "academic_ai_question",
-            duration_minutes=0,
-            detail=(
-                f"Private academic question · {module.name}"
-                if module else "Private general academic question"
-            ),
+            current_user.id, event_module.id, "academic_ai_question", duration_minutes=0,
+            detail=f"Private academic question · {module.name}" if module else "Private general academic question",
             qualifies_for_streak=True,
         )
-    db.session.commit()
-
-    return jsonify(
-        ok=True,
-        conversation_id=conversation.id,
-        conversation_title=conversation.title,
-        answer_html=result["answer_html"],
-        message_id=assistant_message.id,
-        sources=_sources_payload(result["sources"]),
-        web_sources=_web_sources_payload(result.get("web_sources")),
-        general_guidance=result["general_guidance"],
-        web_grounded=result.get("web_grounded", False),
-        followups=result.get("followups", []),
-        context_label=result.get("context_label"),
-        context_label_text=result.get("context_label_text"),
-        curriculum_context=result.get("curriculum_context"),
-        curriculum_sources=result.get("curriculum_sources", []),
-        prospectus_sources=result.get("prospectus_sources", []),
-    )
 
 
 @ai_bp.route("/regenerate", methods=["POST"])
 def regenerate():
     """Replace the most recent answer without duplicating the user's prompt."""
-    data = request.get_json(silent=True) or {}
-    conversation_id = data.get("conversation_id")
-    response_style = data.get("response_style") or "guided"
-    if response_style not in {"guided", "simple", "detailed", "exam"}:
-        response_style = "guided"
+    if not ai_engine.is_available():
+        return _error(ai_engine.UNAVAILABLE_MESSAGE, 503)
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        data = {}
+    response_style = _response_style(data.get("response_style"))
 
-    conversation = AIConversation.query.filter_by(
-        id=conversation_id, student_id=current_user.id
-    ).first_or_404()
+    conversation = _own_conversation(_to_int(data.get("conversation_id")))
+    if conversation is None:
+        return _error("That conversation was not found.", 404)
     messages = list(conversation.messages)
     if len(messages) < 2 or messages[-1].role != "assistant":
-        return jsonify(ok=False, error="There is no answer available to regenerate."), 400
-    user_index = next((index for index in range(len(messages) - 2, -1, -1)
-                       if messages[index].role == "user"), None)
+        return _error("There is no answer to regenerate.", 400)
+    user_index = next((i for i in range(len(messages) - 2, -1, -1) if messages[i].role == "user"), None)
     if user_index is None:
-        return jsonify(ok=False, error="The original question could not be found."), 400
+        return _error("The original question could not be found.", 400)
 
     module = conversation.module
-    if module and not _student_can_use_module(module):
-        return jsonify(ok=False, error="This conversation is outside your current academic context."), 403
+    if module and not _can_use_module(module):
+        return _error("This conversation is outside your current modules.", 403)
+    mode = conversation.mode if conversation.mode in _modes() else ai_engine.default_mode_for(_audience())
     question = messages[user_index].content
-    history = [{"role": message.role, "content": message.content}
-               for message in messages[:user_index]]
-    result = ai_engine.ask(
-        mode=conversation.mode, question=question, module=module, history=history,
-        student=current_user, response_style=response_style,
-    )
-    if not result["ok"]:
-        return jsonify(ok=False, error=result["error"]), 503
+    history = [{"role": m.role, "content": m.content} for m in messages[:user_index]]
+    try:
+        result = ai_engine.ask(mode=mode, question=question, module=module, history=history,
+                               student=current_user, response_style=response_style)
+    except Exception:  # noqa: BLE001
+        logger.exception("AI regenerate failed")
+        result = {"ok": False, "error": ai_engine.GENERIC_ERROR_MESSAGE}
+    if not result.get("ok"):
+        return _error(result.get("error") or ai_engine.GENERIC_ERROR_MESSAGE, 503)
 
     assistant_message = messages[-1]
-    AIAnswerFeedback.query.filter_by(message_id=assistant_message.id).delete()
-    assistant_message.content = result["answer_text"]
-    assistant_message.content_html = result["answer_html"]
-    assistant_message.sources_json = ai_engine.sources_to_json(result["sources"], result.get("web_sources"),
-                                                result.get("prospectus_sources"))
-    assistant_message.general_guidance = result["general_guidance"]
-    assistant_message.context_label = result.get("context_label")
-    conversation.updated_at = utcnow()
-    db.session.commit()
+    try:
+        AIAnswerFeedback.query.filter_by(message_id=assistant_message.id).delete()
+        assistant_message.content = result["answer_text"]
+        assistant_message.content_html = result["answer_html"]
+        assistant_message.sources_json = _stored_sources_json(result)
+        assistant_message.general_guidance = result["general_guidance"]
+        assistant_message.context_label = result.get("context_label")
+        conversation.updated_at = utcnow()
+        db.session.commit()
+    except Exception:  # noqa: BLE001
+        db.session.rollback()
+        logger.exception("Could not save the regenerated answer")
+        return _error("The answer could not be saved. Please try again.", 503)
+    return jsonify(_answer_payload(result, assistant_message.id))
 
-    return jsonify(
-        ok=True,
-        answer_html=result["answer_html"],
-        message_id=assistant_message.id,
-        sources=_sources_payload(result["sources"]),
-        web_sources=_web_sources_payload(result.get("web_sources")),
-        general_guidance=result["general_guidance"],
-        web_grounded=result.get("web_grounded", False),
-        followups=result.get("followups", []),
-        context_label=result.get("context_label"),
-        context_label_text=result.get("context_label_text"),
-        curriculum_context=result.get("curriculum_context"),
-        curriculum_sources=result.get("curriculum_sources", []),
-        prospectus_sources=result.get("prospectus_sources", []),
-    )
 
+# ---------------------------------------------------------------------------
+# Conversations and feedback
+# ---------------------------------------------------------------------------
 
 @ai_bp.route("/conversations/<int:conversation_id>/rename", methods=["POST"])
 def rename_conversation(conversation_id):
-    data = request.get_json(silent=True) or {}
-    title = " ".join((data.get("title") or "").split())
+    data = request.get_json(silent=True)
+    data = data if isinstance(data, dict) else {}
+    title = " ".join(str(data.get("title") or "").split())
     if not 3 <= len(title) <= 100:
-        return jsonify(ok=False, error="Use a title between 3 and 100 characters."), 400
-    conversation = AIConversation.query.filter_by(
-        id=conversation_id, student_id=current_user.id
-    ).first_or_404()
+        return _error("Use a title between 3 and 100 characters.", 400)
+    conversation = AIConversation.query.filter_by(id=conversation_id, student_id=current_user.id).first_or_404()
     conversation.title = title
     db.session.commit()
     return jsonify(ok=True, title=conversation.title)
@@ -382,30 +524,24 @@ def rename_conversation(conversation_id):
 
 @ai_bp.route("/feedback", methods=["POST"])
 def feedback():
-    data = request.get_json(silent=True) or {}
-    try:
-        message_id = int(data.get("message_id"))
-    except (TypeError, ValueError):
-        message_id = None
-    try:
-        rating = int(data.get("rating")) if data.get("rating") is not None else None
-    except (TypeError, ValueError):
-        rating = None
+    data = request.get_json(silent=True)
+    data = data if isinstance(data, dict) else {}
+    message_id = _to_int(data.get("message_id"))
+    rating = _to_int(data.get("rating")) if data.get("rating") is not None else None
     has_issue_flag = "is_unclear" in data
     unclear = data.get("is_unclear") is True
-    note = (data.get("note") or "").strip()[:1000]
+    note = str(data.get("note") or "").strip()[:1000]
     message = db.session.get(AIMessage, message_id) if message_id else None
     if message is None:
         abort(404)
     if message.conversation.student_id != current_user.id or message.role != "assistant":
         abort(403)
     if rating not in (None, 1, 2, 3, 4, 5):
-        return jsonify(ok=False, error="Rating must be between 1 and 5."), 400
+        return _error("Rating must be between 1 and 5.", 400)
     if rating is None and not has_issue_flag:
-        return jsonify(ok=False, error="Choose a rating or describe an answer issue."), 400
-    answer_feedback = AIAnswerFeedback.query.filter_by(
-        message_id=message.id, student_id=current_user.id
-    ).order_by(AIAnswerFeedback.id.desc()).first()
+        return _error("Choose a rating or describe an answer issue.", 400)
+    answer_feedback = (AIAnswerFeedback.query.filter_by(message_id=message.id, student_id=current_user.id)
+                       .order_by(AIAnswerFeedback.id.desc()).first())
     if answer_feedback is None:
         answer_feedback = AIAnswerFeedback(message_id=message.id, student_id=current_user.id)
         db.session.add(answer_feedback)
@@ -415,18 +551,18 @@ def feedback():
         answer_feedback.is_unclear = unclear
         answer_feedback.note = note or None
     db.session.commit()
-    return jsonify(
-        ok=True,
-        message="Issue report sent for review." if unclear else "Thank you — your rating was recorded.",
-    )
+    return jsonify(ok=True, message="Report sent. Thank you." if unclear else "Thanks for the feedback.")
 
 
 @ai_bp.route("/conversations/<int:conversation_id>/delete", methods=["POST"])
 def delete_conversation(conversation_id):
-    conversation = AIConversation.query.filter_by(
-        id=conversation_id, student_id=current_user.id
-    ).first_or_404()
+    conversation = AIConversation.query.filter_by(id=conversation_id, student_id=current_user.id).first_or_404()
+    message_ids = [m.id for m in conversation.messages]
+    if message_ids:
+        AIAnswerFeedback.query.filter(AIAnswerFeedback.message_id.in_(message_ids)).delete(synchronize_session=False)
     db.session.delete(conversation)
     db.session.commit()
+    if request.is_json or request.accept_mimetypes.best == "application/json":
+        return jsonify(ok=True)
     flash("Conversation deleted.", "info")
     return redirect(url_for("ai.assistant"))

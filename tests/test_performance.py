@@ -19,7 +19,7 @@ def test_text_responses_are_gzipped(client):
     response = client.get("/", headers={"Accept-Encoding": "gzip, deflate, br"})
     assert response.headers.get("Content-Encoding") == "gzip"
     assert "Accept-Encoding" in response.headers.get("Vary", "")
-    assert b"Learn with clarity" in gzip.decompress(response.data)
+    assert b"One library." in gzip.decompress(response.data)
 
 
 def test_static_css_and_js_are_gzipped(client):
@@ -34,7 +34,7 @@ def test_static_css_and_js_are_gzipped(client):
 def test_uncompressed_when_client_does_not_ask(client):
     response = client.get("/")
     assert "Content-Encoding" not in response.headers
-    assert b"Learn with clarity" in response.data
+    assert b"One library." in response.data
 
 
 def test_signed_in_pages_are_private(student):

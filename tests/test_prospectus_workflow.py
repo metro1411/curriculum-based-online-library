@@ -451,7 +451,7 @@ def test_bundled_prospectus_loads_once(app, admin, tmp_path, live_restored):
         assert svc.load_bundled_prospectus(str(tmp_path)) is None, "an undone prospectus is never reloaded"
     page = admin.get(f"/admin/prospectus/{version_id}")
     assert b"Notes from the read" in page.data and b"Programmes not read" in page.data
-    assert b"NTA 7 \xc2\xb7 Higher Diploma" in page.data
+    assert b"NTA Level 7 \xc2\xb7 Higher Diploma" in page.data
 
 
 def test_shipped_prospectus_is_the_one_the_reader_was_tuned_on():

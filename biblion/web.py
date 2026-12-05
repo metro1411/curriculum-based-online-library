@@ -7,7 +7,7 @@ from flask_login import current_user, logout_user
 from sqlalchemy.exc import SQLAlchemyError
 
 from biblion import database
-from biblion.extensions import db
+from biblion.extensions import db, login_manager
 
 # Paths that never need the database.
 _DB_FREE_PREFIXES = ("/static/", "/health", "/sw.js", "/offline")
@@ -15,12 +15,31 @@ _DB_FREE_PREFIXES = ("/static/", "/health", "/sw.js", "/offline")
 
 def _maintenance():
     g.db_unavailable = True
+    # Render as a visitor: loading the signed-in user would query the database again.
+    g._login_user = login_manager.anonymous_user()
     response = render_template("errors/maintenance.html")
     return response, 503, {"Retry-After": "30", "Cache-Control": "no-store"}
 
 
+_RECONNECTING = "Biblion is reconnecting to its database. Try again shortly."
+
+
 def _wants_json():
-    return request.path.startswith(("/api/", "/ai/")) and request.method != "GET" or request.is_json
+    """API calls and in-page (AJAX) requests get JSON errors instead of an HTML page."""
+    if request.path.startswith("/api/") or request.is_json:
+        return True
+    if request.method != "GET" and ("X-CSRFToken" in request.headers or request.path.startswith("/ai/")):
+        return True
+    if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+        return True
+    best = request.accept_mimetypes.best_match(["text/html", "application/json"])
+    return best == "application/json" and request.accept_mimetypes[best] > request.accept_mimetypes["text/html"]
+
+
+def _unavailable():
+    if _wants_json():
+        return jsonify(ok=False, error=_RECONNECTING), 503, {"Retry-After": "30", "Cache-Control": "no-store"}
+    return _maintenance()
 
 
 def register(app):
@@ -28,10 +47,11 @@ def register(app):
     def database_gate():
         if request.path.startswith(_DB_FREE_PREFIXES):
             return None
-        if not database.is_ready(app) and not database.prepare(app):
-            if _wants_json():
-                return jsonify(ok=False, error="Biblion is reconnecting to its database. Try again shortly."), 503
-            return _maintenance()
+        if not database.is_ready(app):
+            if not database.prepare(app):
+                return _unavailable()
+        elif database.cooling_down(app):
+            return _unavailable()
         return None
 
     @app.before_request
@@ -50,6 +70,8 @@ def register(app):
 
     @app.errorhandler(404)
     def not_found(_error):
+        if request.path.startswith("/api/"):
+            return jsonify(ok=False, error="Not found.", code="not_found"), 404
         return render_template("errors/404.html"), 404
 
     @app.errorhandler(413)
@@ -65,9 +87,8 @@ def register(app):
         db.session.rollback()
         if database.is_unavailable_error(error):
             app.logger.warning("Database unavailable during %s: %s", request.path, type(error).__name__)
-            if _wants_json():
-                return jsonify(ok=False, error="Biblion is reconnecting to its database. Try again shortly."), 503
-            return _maintenance()
+            database.mark_unavailable(app, error)
+            return _unavailable()
         app.logger.exception("Database error on %s", request.path)
         return _server_error()
 
@@ -83,8 +104,15 @@ def register(app):
         try:
             return render_template("errors/500.html"), 500
         except Exception:  # noqa: BLE001 - the error page itself must never fail
-            g.db_unavailable = True
-            return render_template("errors/maintenance.html"), 500
+            db.session.rollback()
+        # Second try without anything that needs the database (user, menus, counts).
+        g.db_unavailable = True
+        g._login_user = login_manager.anonymous_user()
+        try:
+            return render_template("errors/500.html"), 500
+        except Exception:  # noqa: BLE001
+            app.logger.exception("Error page failed to render")
+            return "Something went wrong on our side. Please try again.", 500, {"Content-Type": "text/plain"}
 
     @app.after_request
     def secure_response(response):
@@ -106,26 +134,27 @@ def register(app):
 
     @app.get("/health")
     def health():
-        """Liveness for the host, plus database state for monitoring. Always 200 while the app runs."""
-        return jsonify(status="ok", database=_database_status()), 200
+        """Liveness for the host: always 200 and fast, never waits on the database.
+        ``database`` is what the app last saw: ok, starting or unavailable."""
+        return jsonify(status="ok", database=database.status(app)), 200, {"Cache-Control": "no-store"}
 
     @app.get("/health/db")
     def health_db():
         """Readiness: 200 only when the database answers. The keep-alive job calls this,
         which also counts as database activity so a free Supabase project is not paused."""
-        state = _database_status()
-        return jsonify(status="ok" if state == "ok" else "unavailable", database=state), (200 if state == "ok" else 503)
-
-    def _database_status():
         try:
             database.ping()
-        except Exception:  # noqa: BLE001
+        except Exception as error:  # noqa: BLE001
             db.session.rollback()
-            app.logger.warning("Health check: database unreachable.")
-            return "unreachable"
+            database.mark_unavailable(app, error)
+            app.logger.warning("Health check: database unreachable (%s).", type(error).__name__)
+            return jsonify(status="unavailable", database="unreachable"), 503, {"Cache-Control": "no-store"}
+        database.mark_available(app)
         if not database.is_ready(app):
             database.prepare(app, force=True)
-        return "ok"
+        state = database.status(app)
+        return jsonify(status="ok" if state == "ok" else "unavailable", database=state), \
+            (200 if state == "ok" else 503), {"Cache-Control": "no-store"}
 
 
 def register_context(app):

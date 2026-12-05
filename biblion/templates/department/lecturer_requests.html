@@ -1,24 +1,49 @@
 {% extends "base.html" %}
 {% import "partials/icons.html" as icons %}
-{% block title %}Lecturer verification | {{ app_name }}{% endblock %}
+{% import "department/_macros.html" as gov %}
+{% block title %}Lecturer registrations | {{ app_name }}{% endblock %}
 {% block content %}
-<div class="container fade-in department-page">
-  <div class="page-header page-header--split"><div><span class="page-header__eyebrow">{{ department.name }}</span><h1>Lecturer verification</h1><p>Approve confirmed staff. They then claim modules for your review.</p></div><a class="btn btn-secondary" href="{{ url_for('department.lecturers') }}">Lecturer directory</a></div>
-  <div class="request-list">
-  {% for item in lecturer_requests %}
-    <article class="card card-pad request-card">
-      <div class="request-card__header"><div><span class="badge badge-{{ 'warning' if item.status == 'pending' else 'teal' if item.status == 'approved' else 'neutral' }}">{{ item.status|title }}</span><h2>{{ item.user.full_name }}</h2><p>{{ item.user.registration_number }} · {{ item.user.email }}</p></div><small>Requested {{ item.created_at.strftime('%d %b %Y') }}</small></div>
-      <dl class="request-details"><div><dt>Department</dt><dd>{{ item.department.name }}</dd></div><div><dt>Teaching interest</dt><dd>{{ item.teaching_interest or 'Not supplied' }}</dd></div>{% if item.note %}<div><dt>Applicant note</dt><dd>{{ item.note }}</dd></div>{% endif %}</dl>
-      {% if item.status == 'pending' %}
-      <div class="approval-form__actions">
-        <form method="POST" action="{{ url_for('department.approve_lecturer', user_id=item.user_id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-primary">Verify and approve</button></form>
-        <form method="POST" action="{{ url_for('department.reject_lecturer', user_id=item.user_id) }}" data-confirm="Reject this lecturer registration? The applicant will not be able to sign in."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-danger">Reject request</button></form>
-      </div>
-      {% else %}<p class="status-note">Reviewed by {{ item.reviewed_by.full_name if item.reviewed_by else 'Department administration' }}{% if item.reviewed_at %} on {{ item.reviewed_at.strftime('%d %b %Y') }}{% endif %}.</p>{% endif %}
-    </article>
-  {% else %}
-    <div class="card card-pad empty-state"><span class="empty-state__icon">{{ icons.icon('users', size=28) }}</span><h2>No lecturer registrations yet</h2><p>New lecturer registrations will appear here for verification.</p></div>
-  {% endfor %}
+<div class="container fade-in gov-page">
+  <header class="page-header page-header--split">
+    <div>
+      <span class="page-header__eyebrow">{{ department.name }}</span>
+      <h1>Lecturer registrations</h1>
+      <p>Approve confirmed staff. They then claim the modules they teach for your review.</p>
+    </div>
+    <div class="hero-actions"><a class="btn btn-secondary" href="{{ url_for('department.lecturers') }}">Lecturer directory</a></div>
+  </header>
+
+  <form method="GET" action="{{ url_for('department.lecturer_requests') }}" class="card gov-filters" data-gov-filter role="search" aria-label="Filter registrations">
+    <input type="hidden" name="status" value="{{ filters.status }}">
+    {{ gov.search_field(filters.q, "Search name, email or staff number") }}
+    <noscript><button class="btn btn-secondary">Search</button></noscript>
+  </form>
+
+  <div id="gov-results" data-gov-region data-gov-results aria-live="polite">
+    {{ gov.status_tabs('department.lecturer_requests', filters.status, [('pending', 'Waiting'), ('approved', 'Approved'), ('rejected', 'Rejected'), ('all', 'All')], counts, {'q': filters.q} if filters.q else {}) }}
+    <div class="card gov-list">
+      {% for item in lecturer_requests %}
+      <article class="gov-row" data-gov-item>
+        <span class="profile-avatar gov-avatar" aria-hidden="true">{{ item.user.full_name[:1]|upper }}</span>
+        <div class="gov-row__main">
+          <strong>{{ item.user.full_name }} <span class="badge badge-{{ {'pending': 'warning', 'approved': 'teal'}.get(item.status, 'neutral') }}">{{ {'pending': 'Waiting'}.get(item.status, item.status|title) }}</span></strong>
+          <span>{{ item.user.registration_number or 'No staff number' }} · {{ item.user.email }}</span>
+          <small>{{ item.teaching_interest or 'Teaching area not given' }} · requested {{ item.created_at.strftime('%d %b %Y') }}{% if item.status != 'pending' %} · {{ item.status }} by {{ item.reviewed_by.full_name if item.reviewed_by else 'the department' }}{% if item.reviewed_at %} on {{ item.reviewed_at.strftime('%d %b %Y') }}{% endif %}{% endif %}</small>
+          {% if item.note %}<p class="gov-note">“{{ item.note }}”</p>{% endif %}
+        </div>
+        {% if item.status == 'pending' %}
+        <div class="gov-row__actions">
+          <form method="POST" action="{{ url_for('department.approve_lecturer', user_id=item.user_id) }}" data-gov-action>{{ gov.csrf() }}<input type="hidden" name="next" value="{{ request.full_path }}"><button class="btn btn-primary btn-sm">{{ icons.icon('check', size=14) }} Approve</button></form>
+          <form method="POST" action="{{ url_for('department.reject_lecturer', user_id=item.user_id) }}" data-gov-action data-gov-confirm="Reject {{ item.user.full_name }}? They will not be able to sign in." data-gov-confirm-title="Reject registration">{{ gov.csrf() }}<input type="hidden" name="next" value="{{ request.full_path }}"><button class="btn btn-ghost-danger btn-sm">Reject</button></form>
+        </div>
+        {% endif %}
+      </article>
+      {% else %}
+      {{ gov.empty('users', 'Nothing here', 'New lecturer registrations for your department appear here.') }}
+      {% endfor %}
+    </div>
+    {{ gov.pagination(page, 'department.lecturer_requests', page_args, 'registrations') }}
   </div>
 </div>
 {% endblock %}
+{% block extra_scripts %}<script src="{{ asset_url('js/governance.js') }}" defer></script>{% endblock %}

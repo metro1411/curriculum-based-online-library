@@ -1,23 +1,17 @@
 {% extends "base.html" %}
 {% import "partials/icons.html" as icons %}
-{% block title %}{{ app_name }} | Academic learning platform{% endblock %}
+{% block title %}{{ app_name }} | {{ institution.name }}{% endblock %}
 
 {% block content %}
 <section class="hero hero--institutional">
   <div class="hero__bg"></div>
   <div class="container">
-    <span class="eyebrow">{{ icons.icon('award', size=15) }} DIT learning environment</span>
-    <h1 class="fade-in">Learn with clarity.<br>Progress with <em>purpose</em>.</h1>
-    <p class="hero__tagline fade-in">{{ app_tagline }}</p>
-    <p class="hero__desc fade-in">Your DIT modules, lecturer resources and an AI tutor that knows the prospectus.</p>
+    <span class="eyebrow">{{ icons.icon('biblion', size=15) }} {{ institution.name }}</span>
+    <h1 class="fade-in">Every module.<br>Every resource. <em>One library.</em></h1>
+    <p class="hero__desc fade-in">Your {{ institution.short_name }} modules as the prospectus sets them, your lecturers' materials, and {{ ai_name }} to explain them.</p>
     <div class="hero-actions hero-actions--center slide-up">
       <a href="{{ url_for('auth.register') }}" class="btn btn-primary btn-lg">{{ icons.icon('users', size=18) }} Create account</a>
       <a href="{{ url_for('auth.login') }}" class="btn btn-secondary btn-lg">Sign in {{ icons.icon('arrow-right', size=18) }}</a>
-    </div>
-    <div class="hero-metrics" aria-label="Platform capabilities">
-      <span><strong>Prospectus-driven</strong> modules</span>
-      <span><strong>Curriculum-aware</strong> AI</span>
-      <span><strong>Actionable</strong> insights</span>
     </div>
   </div>
 </section>
@@ -25,12 +19,12 @@
 <section class="section section--surface">
   <div class="container">
     <div class="section-heading-row">
-      <div><h2 class="section-title">Built around your modules</h2></div>
+      <div><h2 class="section-title">How it works</h2></div>
     </div>
     <div class="feature-grid feature-grid--three">
-      <article class="card feature-card"><span class="feature-card__icon">{{ icons.icon('layers') }}</span><h3>Structured learning</h3><p>Department, programme, level, semester and module, exactly as the live prospectus sets them.</p></article>
-      <article class="card feature-card"><span class="feature-card__icon">{{ icons.icon('sparkles') }}</span><h3>{{ ai_name }}</h3><p>Worked explanations grounded in lecturer materials and the prospectus. Attach a photo or PDF to ask about it.</p></article>
-      <article class="card feature-card"><span class="feature-card__icon">{{ icons.icon('bar-chart') }}</span><h3>Learning insights</h3><p>Study consistency, topic progress and the next thing to do.</p></article>
+      <article class="card feature-card"><span class="feature-card__icon">{{ icons.icon('layers') }}</span><h3>Your modules</h3><p>Department, programme, level, semester and module, exactly as the live prospectus sets them.</p></article>
+      <article class="card feature-card"><span class="feature-card__icon">{{ icons.icon('sparkles') }}</span><h3>{{ ai_name }}</h3><p>Answers from lecturer materials and the prospectus first, each labelled with its source. Attach a photo or PDF to ask about it.</p></article>
+      <article class="card feature-card"><span class="feature-card__icon">{{ icons.icon('bar-chart') }}</span><h3>Lecturers and HODs</h3><p>Lecturers publish resources and answer anonymous questions; Heads of Department approve them and keep modules current.</p></article>
     </div>
   </div>
 </section>

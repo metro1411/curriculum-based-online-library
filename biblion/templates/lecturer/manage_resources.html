@@ -1,95 +1,54 @@
 {% extends "base.html" %}
 {% import "partials/icons.html" as icons %}
-{% block title %}Manage Resources — {{ app_name }}{% endblock %}
+{% import "lecturer/_macros.html" as lw with context %}
+{% block title %}Resources | {{ app_name }}{% endblock %}
 {% block content %}
-<div class="container fade-in">
-  <div class="page-header">
-    <span class="page-header__eyebrow">Lecturer Portal</span>
-    <h1>Manage Resources</h1>
-    <p>Search, filter, edit, or remove resources you've published.</p>
+{% set filtered = search or selected_module_id or selected_type or selected_status %}
+{% set here = request.full_path.rstrip('?') %}
+<div class="container fade-in lw">
+  <div class="page-header page-header--split">
+    <div><span class="page-header__eyebrow">{{ institution.short_name }} · Lecturer</span><h1>Resources</h1><p>Everything in the modules you teach.</p></div>
+    <a class="btn btn-primary" href="{{ url_for('lecturer.upload', module_id=selected_module_id) }}">{{ icons.icon('upload', size=16) }} Upload</a>
   </div>
 
-  <form method="GET" class="filter-bar">
-    <input class="form-input filter-bar__search" type="search" name="q" value="{{ search }}" placeholder="Search by title or description…">
-    <select class="form-select" name="module_id" data-submit-on-change>
+  <form method="GET" class="card filter-bar lw-filters" action="{{ url_for('lecturer.manage_resources') }}">
+    <label class="sr-only" for="resource-q">Search</label>
+    <input class="form-input filter-bar__search" id="resource-q" type="search" name="q" value="{{ search }}" placeholder="Search title or description" maxlength="100">
+    <label class="sr-only" for="resource-module">Module</label>
+    <select class="form-select" id="resource-module" name="module_id" data-submit-on-change>
       <option value="">All modules</option>
-      {% for m in modules %}
-      <option value="{{ m.id }}" {{ 'selected' if selected_module_id == m.id }}>{{ m.name }}</option>
-      {% endfor %}
+      {% for m in modules %}<option value="{{ m.id }}" {{ 'selected' if selected_module_id == m.id }}>{{ m.code or m.name }}</option>{% endfor %}
     </select>
-    <select class="form-select" name="type" data-submit-on-change>
+    <label class="sr-only" for="resource-type">Type</label>
+    <select class="form-select" id="resource-type" name="type" data-submit-on-change>
       <option value="">All types</option>
-      {% for key, label in resource_types %}
-      <option value="{{ key }}" {{ 'selected' if selected_type == key }}>{{ label }}</option>
-      {% endfor %}
+      {% for key, label in resource_types %}<option value="{{ key }}" {{ 'selected' if selected_type == key }}>{{ label }}</option>{% endfor %}
     </select>
-    <select class="form-select" name="status" data-submit-on-change>
-      <option value="">Any status</option>
-      <option value="verified" {{ 'selected' if selected_status == 'verified' }}>DIT Verified</option>
-      <option value="pending" {{ 'selected' if selected_status == 'pending' }}>Pending Review</option>
+    <label class="sr-only" for="resource-status">Visibility</label>
+    <select class="form-select" id="resource-status" name="status" data-submit-on-change>
+      <option value="">Visible and hidden</option>
+      <option value="verified" {{ 'selected' if selected_status == 'verified' }}>Visible to students</option>
+      <option value="pending" {{ 'selected' if selected_status == 'pending' }}>Hidden</option>
     </select>
-    <button type="submit" class="btn btn-secondary">{{ icons.icon('search', size=15) }} Filter</button>
-    {% if search or selected_module_id or selected_type or selected_status %}
-    <a href="{{ url_for('lecturer.manage_resources') }}" class="btn btn-ghost">Clear</a>
-    {% endif %}
+    <button type="submit" class="btn btn-secondary">{{ icons.icon('search', size=15) }} Search</button>
+    {% if filtered %}<a href="{{ url_for('lecturer.manage_resources') }}" class="btn btn-ghost">Clear</a>{% endif %}
   </form>
 
-  {% if not resources %}
-  <div class="card empty-state">
-    <span class="empty-state__icon">{{ icons.icon('search', size=32) }}</span>
-    <h3>No resources match</h3>
-    <p>Try clearing your filters, or upload a new resource.</p>
-    <a href="{{ url_for('lecturer.upload_departments') }}" class="btn btn-primary">Upload New Resource</a>
-  </div>
+  {% if resources %}
+  <section class="card card-pad">
+    <p class="lw-muted lw-count">{{ resources|length }} resource{{ '' if resources|length == 1 else 's' }}</p>
+    <ul class="lw-list">
+      {% for r in resources %}{{ lw.resource_row(r, here, show_module=true) }}{% endfor %}
+    </ul>
+  </section>
   {% else %}
-  <div class="card table-card">
-    <table class="data-table">
-      <thead>
-        <tr>
-          <th>Title</th>
-          <th>Module</th>
-          <th>Type</th>
-          <th>Status</th>
-          <th>Uploaded</th>
-          <th>Actions</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for r in resources %}
-        <tr>
-          <td>
-            <div class="row-title">{{ r.title }}</div>
-          </td>
-          <td>{{ r.module.name }}</td>
-          <td>{{ r.type_label }}</td>
-          <td>
-            {% if r.is_verified %}
-              <span class="badge badge-verified">{{ icons.icon('shield-check', size=11) }} Verified</span>
-            {% else %}
-              <span class="badge badge-pending">{{ icons.icon('clock', size=11) }} Pending</span>
-            {% endif %}
-          </td>
-          <td>{{ r.created_at.strftime('%d %b %Y') }}</td>
-          <td>
-            <div class="row-actions">
-              <a class="btn btn-ghost btn-sm btn-icon" href="{{ url_for('lecturer.module_content', module_id=r.module_id) }}" title="Open module" aria-label="Open module">{{ icons.icon('eye', size=15) }}</a>
-              {% if r.uploaded_by_id == current_user.id %}
-              <a class="btn btn-ghost btn-sm btn-icon" href="{{ url_for('lecturer.edit_resource', resource_id=r.id) }}" title="Edit" aria-label="Edit">{{ icons.icon('edit', size=15) }}</a>
-              <form method="POST" action="{{ url_for('lecturer.delete_resource', resource_id=r.id) }}"
-                    data-confirm="This will permanently delete &quot;{{ r.title }}&quot; and its file." data-confirm-title="Delete resource?">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <button type="submit" class="btn btn-ghost-danger btn-sm btn-icon" title="Delete" aria-label="Delete">{{ icons.icon('trash', size=15) }}</button>
-              </form>
-              {% else %}
-              <span class="text-muted text-small" title="Only the uploading lecturer can change this resource">By {{ r.uploaded_by.full_name if r.uploaded_by else 'another lecturer' }}</span>
-              {% endif %}
-            </div>
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
+  <div class="card empty-state">
+    <span class="empty-state__icon">{{ icons.icon('folder', size=28) }}</span>
+    <h2>{{ 'No resources match' if filtered else 'No resources yet' }}</h2>
+    <p>{{ 'Try clearing the filters.' if filtered else 'Upload notes, slides, videos or links to a module you teach.' }}</p>
+    {% if modules %}<a href="{{ url_for('lecturer.upload') }}" class="btn btn-primary">Upload</a>{% endif %}
   </div>
   {% endif %}
 </div>
 {% endblock %}
+{% block extra_scripts %}<script src="{{ asset_url('js/lecturer.js') }}" defer></script>{% endblock %}

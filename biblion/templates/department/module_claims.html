@@ -1,8 +1,48 @@
 {% extends "base.html" %}
+{% import "partials/icons.html" as icons %}
+{% import "department/_macros.html" as gov %}
 {% block title %}Module claims | {{ app_name }}{% endblock %}
 {% block content %}
-<div class="container fade-in">
-  <div class="page-header"><span class="page-header__eyebrow">{{ department.name }}</span><h1>Module claims</h1><p>Approve only the modules each lecturer teaches.</p></div>
-  <div class="request-list">{% for claim in claims %}<article class="card card-pad claim-card"><div><span class="badge badge-{{ 'warning' if claim.status == 'pending' else 'teal' if claim.status == 'approved' else 'neutral' }}">{{ claim.status|title }}</span><h2>{{ claim.module.code or 'Code pending' }} · {{ claim.module.name }}</h2><p>{{ claim.lecturer.full_name }} · {{ claim.lecturer.registration_number }} · {{ claim.module.type_label }}</p><small>{{ claim.module.academic_year.label if claim.module.academic_year else 'Legacy curriculum' }} · {{ claim.module.semester.nta_level.programme.name }} · {{ claim.module.semester.nta_level.label }} · {{ claim.module.semester.label }}</small></div>{% if claim.status == 'pending' %}<div class="claim-card__actions"><form method="POST" action="{{ url_for('department.approve_claim', claim_id=claim.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-primary btn-sm">Approve claim</button></form><form method="POST" action="{{ url_for('department.reject_claim', claim_id=claim.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input class="form-input form-input--compact" name="reason" maxlength="500" placeholder="Optional rejection reason"><button class="btn btn-danger btn-sm">Reject</button></form></div>{% elif claim.reviewed_at %}<small>Reviewed {{ claim.reviewed_at.strftime('%d %b %Y') }}</small>{% endif %}</article>{% else %}<div class="card card-pad empty-state"><h2>No module claims</h2><p>Claims submitted by verified lecturers will appear here.</p></div>{% endfor %}</div>
+<div class="container fade-in gov-page">
+  <header class="page-header">
+    <span class="page-header__eyebrow">{{ department.name }}</span>
+    <h1>Module claims</h1>
+    <p>Approve only the modules each lecturer teaches. Approved lecturers manage the module's topics, resources and questions.</p>
+  </header>
+
+  <form method="GET" action="{{ url_for('department.module_claims') }}" class="card gov-filters" data-gov-filter role="search" aria-label="Filter claims">
+    <input type="hidden" name="status" value="{{ filters.status }}">
+    {{ gov.search_field(filters.q, "Search module or lecturer") }}
+    <noscript><button class="btn btn-secondary">Search</button></noscript>
+  </form>
+
+  <div id="gov-results" data-gov-region data-gov-results aria-live="polite">
+    {{ gov.status_tabs('department.module_claims', filters.status, [('pending', 'Waiting'), ('approved', 'Approved'), ('rejected', 'Rejected'), ('all', 'All')], counts, {'q': filters.q} if filters.q else {}) }}
+    <div class="card gov-list">
+      {% for claim in claims %}
+      {% set module = claim.module %}
+      <article class="gov-row" data-gov-item>
+        <div class="gov-row__main">
+          <strong><span class="module-code">{{ module.code or 'Code pending' }}</span> {{ module.name }} <span class="badge badge-{{ {'pending': 'warning', 'approved': 'teal'}.get(claim.status, 'neutral') }}">{{ {'pending': 'Waiting'}.get(claim.status, claim.status|title) }}</span></strong>
+          <span>{{ claim.lecturer.full_name }} · {{ claim.lecturer.registration_number or claim.lecturer.email }}{% if not claim.lecturer.is_active_account %} · <em>lecturer inactive</em>{% endif %}</span>
+          <small>{{ module.semester.nta_level.programme.name }} · {{ institution.level_name }} {{ module.semester.nta_level.level_number }} · {{ module.semester.label }}{% if module.publication_status != 'published' %} · module {{ module.publication_status }}{% endif %}{% if claim.reviewed_at %} · reviewed {{ claim.reviewed_at.strftime('%d %b %Y') }}{% endif %}</small>
+          {% if claim.rejection_reason %}<p class="gov-note">Reason: {{ claim.rejection_reason }}</p>{% endif %}
+        </div>
+        <div class="gov-row__actions gov-row__actions--wide">
+          {% if claim.status != 'approved' %}
+          <form method="POST" action="{{ url_for('department.approve_claim', claim_id=claim.id) }}" data-gov-action>{{ gov.csrf() }}<input type="hidden" name="next" value="{{ request.full_path }}"><button class="btn btn-primary btn-sm"{% if not claim.lecturer.is_active_account %} disabled title="Reactivate the lecturer first"{% endif %}>{{ icons.icon('check', size=14) }} Approve</button></form>
+          {% endif %}
+          {% if claim.status != 'rejected' %}
+          <form method="POST" action="{{ url_for('department.reject_claim', claim_id=claim.id) }}" class="gov-reject-form" data-gov-action data-gov-confirm="{{ 'Remove' if claim.status == 'approved' else 'Reject' }} {{ claim.lecturer.full_name }}'s claim on {{ module.code or module.name }}?" data-gov-confirm-title="{{ 'Remove teaching access' if claim.status == 'approved' else 'Reject claim' }}">{{ gov.csrf() }}<input type="hidden" name="next" value="{{ request.full_path }}"><input class="form-input form-input--compact" name="reason" maxlength="500" placeholder="Reason (optional)" aria-label="Reason"><button class="btn btn-ghost-danger btn-sm">{{ 'Remove' if claim.status == 'approved' else 'Reject' }}</button></form>
+          {% endif %}
+        </div>
+      </article>
+      {% else %}
+      {{ gov.empty('check-circle', 'Nothing here', 'Claims from approved lecturers appear here.') }}
+      {% endfor %}
+    </div>
+    {{ gov.pagination(page, 'department.module_claims', page_args, 'claims') }}
+  </div>
 </div>
 {% endblock %}
+{% block extra_scripts %}<script src="{{ asset_url('js/governance.js') }}" defer></script>{% endblock %}

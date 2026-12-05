@@ -1,6 +1,8 @@
-# Curriculum, Prospectus, DIT AI and SOMA
+# Curriculum, Prospectus, Biblion AI and SOMA
 
-The live DIT prospectus is the source of truth for every department, programme and module. This document covers how it gets there, what happens to existing content when it changes, how DIT AI uses it, and the SOMA boundary.
+The live prospectus is the source of truth for every department, programme and module. This document covers how it gets there, what happens to existing content when it changes, how Biblion AI uses it, and the student-records (SOMA) boundary. DIT, the sample institution, is used for examples; another institution sets `INSTITUTION_*` and uploads its own prospectus.
+
+Code: `biblion/curriculum/prospectus.py` (read, check, publish, undo, bundled prospectus), `biblion/curriculum/student_context.py` (placement, SOMA sync), `biblion/ai/curriculum_context.py` (retrieval and labels), `biblion/integrations/soma.py` (adapter).
 
 > **Data honesty.** The repository contains no real DIT module names, codes, credits, prerequisites or programmes beyond the original seed data, and no SOMA endpoints or credentials. Seeded modules are labelled *not yet verified against the official DIT prospectus*. Samples and test fixtures are marked **DEMO**. Real curriculum enters only through a prospectus upload.
 
@@ -38,7 +40,7 @@ upload → read → check → swap (one transaction) → live
    - departments, programmes, levels and semesters with no live modules are hidden, never deleted.
 5. **Result.** `/admin/prospectus/<id>` shows each module's outcome, students who need placing, hidden departments, and notes from the read: codes printed more than once in a programme with different titles, and skipped programmes. Notes never stop a publish; they point at lines DIT may want to correct in the prospectus. A stopped upload shows its problems instead.
 
-**Shipped prospectus.** `bundled_prospectus/dit_prospectus_2025_2026.txt` (the text of the DIT Prospectus 2025/2026) is published on first start by `load_bundled_prospectus`, with the academic year taken from the file name. A file whose SHA-256 was ever loaded is never loaded again, so an undo or a newer upload sticks. Set `LOAD_BUNDLED_PROSPECTUS=0` to skip it; `flask load-prospectus` runs it by hand.
+**Shipped prospectus.** `biblion/bundled_prospectus/dit_prospectus_2025_2026.txt` (the text of the DIT Prospectus 2025/2026) is published on first start by `load_bundled_prospectus`, with the academic year taken from the file name. A file whose SHA-256 was ever loaded is never loaded again, so an undo or a newer upload sticks. Set `LOAD_BUNDLED_PROSPECTUS=0` to skip it; `flask load-prospectus` runs it by hand.
 
 Every live change is recorded in the version's undo journal. **Undo** (`undo_last_publish`) reverses the latest publish exactly and brings back the version it replaced. Undo is refused once lecturers have added resources, topics or claims to the new modules. All steps are audited (`prospectus.uploaded`, `prospectus.published`, `prospectus.stopped`, `prospectus.undone`).
 
@@ -71,7 +73,7 @@ Students are re-pointed to the matching programme (same row, or the only live pr
 
 Administrators sign up with a `9000…` ID and `ADMIN_ACTIVATION_CODE` (falls back to `HOD_ACTIVATION_CODE`), or via `flask create-curriculum-admin`. Start-up migration restores administrator accounts that an earlier release had turned into department-less, switched-off HOD accounts.
 
-## 4. DIT AI
+## 4. Biblion AI
 
 `curriculum_context.build_context` gathers the student's department, programme, level, semester, academic year and modules. Retrieval priority:
 
@@ -81,30 +83,23 @@ Administrators sign up with a `9000…` ID and `ADMIN_ACTIVATION_CODE` (falls ba
 4. Other approved resources in the student's current modules.
 5. General knowledge, optionally web-grounded, always labelled.
 
-The system prompt treats the live prospectus as the official source for modules and DIT rules, and tells the model to say so when the prospectus does not cover a question. Prospectus answers are formatted for quick reading: a direct answer, module tables per level and semester (Code | Module | Credits | Type), rules as bullets naming the regulation number. The sections used are listed under the answer as *From the DIT prospectus* chips, and saved with the message.
+The system prompt treats the live prospectus as the official source for modules and institution rules, and tells the model to say so when the prospectus does not cover a question. Prospectus answers are formatted for quick reading: a direct answer, module tables per level and semester (Code | Module | Credits | Type), rules as bullets naming the regulation number. The sections used are listed under the answer as prospectus chips, and saved with the message.
 
-Each answer is labelled and the label is stored on `AIMessage`:
+Each answer is labelled with one of `lecturer_content`, `dit_curriculum`, `general_academic` or `outside_curriculum` (shown text: `CONTEXT_LABELS` in `biblion/ai/curriculum_context.py`), and the label is stored on `AIMessage`.
 
-| Label | Shown text |
-| --- | --- |
-| `lecturer_content` | Lecturer-approved DIT learning content |
-| `dit_curriculum` | DIT curriculum information |
-| `general_academic` | General academic knowledge — related to your modules but not found in DIT materials |
-| `outside_curriculum` | General information — not identified as part of your current DIT curriculum. |
-
-**Attachments.** `/ai/ask` accepts one image (PNG, JPEG, WebP) or PDF up to 8 MB as base64. `ai_engine.read_attachment` checks the type against the file's first bytes; Gemini reads it inline with the question. Attachments are never stored; the saved message records only the file name. Web grounding is off for questions with an attachment.
+**Attachments.** `/ai/ask` accepts one image (PNG, JPEG, WebP) or PDF up to 8 MB as base64. `biblion/ai/engine.py` `read_attachment` checks the type against the file's first bytes; Gemini reads it inline with the question. Attachments are never stored; the saved message records only the file name. Web grounding is off for questions with an attachment.
 
 ## 5. Student placement and SOMA
 
 Until SOMA is connected, the HOD (or the administrator, at `/admin/students/<id>`) sets a student's programme, level, semester, academic year and registered modules at `/department/students/<id>` (audited as `student_context.updated`).
 
-SOMA stays the authoritative, **read-only** record system. `integrations/soma.py` defines:
+SOMA stays the authoritative, **read-only** record system. `biblion/integrations/soma.py` defines:
 
 - `UnconfiguredSomaAdapter`: the default; reports "not configured".
 - `HttpSomaAdapter`: transport only. It refuses to run until DIT's official specification supplies the base URL, credentials, `SOMA_STUDENT_RECORD_PATH`, `AUTH_HEADERS` and `RESPONSE_MAPPER`.
 - `MockSomaAdapter`: DEMO only, reads `SOMA_MOCK_DATA_FILE`, refused in production.
 
-`academic_context.sync_from_soma` matches records against published curriculum and never creates programmes or modules. On any failure the student's context is unchanged and an `IntegrationSyncLog` row is written.
+`biblion/curriculum/student_context.py` `sync_from_soma` matches records against published curriculum and never creates programmes or modules. On any failure the student's context is unchanged and an `IntegrationSyncLog` row is written.
 
 To connect SOMA: set `SOMA_ADAPTER=http` with its URL, credentials and record path; implement `AUTH_HEADERS` and `RESPONSE_MAPPER` from the official specification; add contract tests from DIT's sample responses.
 
@@ -133,7 +128,7 @@ All endpoints require sign-in and keep role scoping.
 
 ## 7. Data model notes
 
-Schema changes are additive and applied by `app._apply_schema_migrations` on start-up (SQLite and Postgres, no Alembic). `curriculum_versions` gained `allocation_report_json`, `undo_journal_json`, `undone_by_id` and `undone_at`.
+Schema changes are additive and applied by `apply_schema_migrations` in `biblion/database.py` on start-up (SQLite and Postgres, no Alembic). `curriculum_versions` gained `allocation_report_json`, `undo_journal_json`, `undone_by_id` and `undone_at`.
 
 ## 8. Tests
 
@@ -143,3 +138,4 @@ Schema changes are additive and applied by `app._apply_schema_migrations` on sta
 - `tests/test_rag_curriculum.py`: retrieval priority, programme outlines, prospectus rules, labels, attachments.
 - `tests/test_permissions.py`: administrator-only prospectus routes, admin sign-up and restore, lecturer ownership, student data isolation, API visibility.
 - `tests/test_soma_integration.py`: adapter boundary and HOD placement.
+- `tests/test_resilience.py`: the site stays up and recovers while the database is unreachable.
