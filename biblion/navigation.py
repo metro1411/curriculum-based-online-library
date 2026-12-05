@@ -60,7 +60,7 @@ _STUDENT = (
                 matches=("student.programmes", "student.levels", "student.semesters",
                          "student.modules", "student.module_resources", "student.resource_view"),
                 hint="Browse modules and resources"),
-        NavItem("Biblion AI", "ai.assistant", "sparkles", matches=("ai.*",),
+        NavItem("Biblion AI", "ai.assistant", "message", matches=("ai.*",),
                 hint="Explain, solve, quiz and revise"),
         NavItem("Announcements", "student.announcements_page", "megaphone",
                 hint="Updates from your lecturers", badge="unread_announcements"),
@@ -86,7 +86,7 @@ _LECTURER = (
         NavItem("Resources", "lecturer.manage_resources", "folder",
                 matches=("lecturer.edit_resource", "lecturer.resource_*"),
                 hint="Publish, hide, edit or delete your resources"),
-        NavItem("Biblion AI", "ai.assistant", "sparkles", matches=("ai.*",),
+        NavItem("Biblion AI", "ai.assistant", "message", matches=("ai.*",),
                 hint="Lesson plans, objectives and assessments"),
     )),
     NavSection("Students", (

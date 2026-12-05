@@ -13,7 +13,7 @@
     </div>
     <div class="hero-actions">
       <a href="{{ url_for('student.departments') }}" class="btn btn-primary btn-lg">{{ icons.icon('grid', size=18) }} Browse the library</a>
-      <a href="{{ url_for('ai.assistant') }}" class="btn btn-secondary btn-lg">{{ icons.icon('sparkles', size=18) }} Ask {{ ai_name }}</a>
+      <a href="{{ url_for('ai.assistant') }}" class="btn btn-secondary btn-lg">{{ icons.icon('message', size=18) }} Ask {{ ai_name }}</a>
       <button type="button" class="btn btn-ghost btn-lg" data-open-palette>{{ icons.icon('search', size=18) }} Search <kbd>Ctrl K</kbd></button>
     </div>
   </div>
@@ -45,7 +45,7 @@
     <article class="card dashboard-stat"><span class="dashboard-stat__icon">{{ icons.icon('eye', size=18) }}</span><div><strong>{{ dashboard_metrics.resources_viewed }}</strong><span>Resources viewed</span></div></article>
     <article class="card dashboard-stat"><span class="dashboard-stat__icon">{{ icons.icon('bookmark', size=18) }}</span><div><strong>{{ dashboard_metrics.saved }}</strong><span>Saved for review</span></div></article>
     <article class="card dashboard-stat"><span class="dashboard-stat__icon">{{ icons.icon('download', size=18) }}</span><div><strong>{{ dashboard_metrics.downloads }}</strong><span>Downloads</span></div></article>
-    <article class="card dashboard-stat"><span class="dashboard-stat__icon">{{ icons.icon('sparkles', size=18) }}</span><div><strong>{{ dashboard_metrics.ai_questions }}</strong><span>Academic questions</span></div></article>
+    <article class="card dashboard-stat"><span class="dashboard-stat__icon">{{ icons.icon('message', size=18) }}</span><div><strong>{{ dashboard_metrics.ai_questions }}</strong><span>Academic questions</span></div></article>
     <article class="card dashboard-stat"><span class="dashboard-stat__icon">{{ icons.icon('award', size=18) }}</span><div><strong>{{ profile_summary.current_streak }}</strong><span>Day learning streak</span></div></article>
   </section>
 
@@ -98,7 +98,7 @@
     </article>
 
     <article class="card card-pad">
-      <div class="section-header"><div><span class="section-kicker">Recommended next</span><h2>{{ icons.icon('sparkles', size=18) }} Suggested resources</h2></div></div>
+      <div class="section-header"><div><span class="section-kicker">Recommended next</span><h2>{{ icons.icon('message', size=18) }} Suggested resources</h2></div></div>
       {% if recommended %}
         {% for item in recommended %}
         <a class="mini-resource" href="{{ url_for('student.resource_view', resource_id=item.resource.id) }}"><span class="mini-resource__icon">{{ icons.icon('shield-check', size=16) }}</span><div><div class="mini-resource__title">{{ item.resource.title }}</div><div class="mini-resource__meta">{{ item.module.name }} · {{ item.reason }}</div></div></a>

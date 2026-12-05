@@ -14,7 +14,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <script src="{{ asset_url('js/theme-init.js') }}"></script>
   {# Hashed URLs: cached for a year, refreshed automatically on every deploy. #}
-  {% for sheet in ('tokens', 'base', 'layout', 'components', 'public', 'learning', 'teaching', 'governance', 'ai') %}
+  {% for sheet in ('tokens', 'base', 'layout', 'components', 'public', 'learning', 'teaching', 'governance', 'analytics', 'ai') %}
   <link rel="stylesheet" href="{{ asset_url('css/' ~ sheet ~ '.css') }}">
   {% endfor %}
   {% block extra_head %}{% endblock %}

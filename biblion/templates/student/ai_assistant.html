@@ -130,7 +130,7 @@
         {% if not chat_messages %}
           {% if ai_available %}
           <div class="ai-empty" data-ai-empty-state>
-            <span class="ai-empty__mark">{{ icons.icon('sparkles', size=24) }}</span>
+            <span class="ai-empty__mark">{{ icons.icon('message', size=24) }}</span>
             <h2>{{ 'What are you preparing?' if is_lecturer else 'What would you like to learn?' }}</h2>
             <p>
               {% if is_lecturer %}
@@ -156,7 +156,7 @@
           <div class="ai-msg ai-msg--user"><div class="ai-msg__bubble">{{ msg.content }}</div></div>
           {% else %}
           <article class="ai-msg ai-msg--assistant" data-assistant-turn data-message-id="{{ msg.id }}">
-            <span class="ai-msg__avatar" aria-hidden="true">{{ icons.icon('sparkles', size=15) }}</span>
+            <span class="ai-msg__avatar" aria-hidden="true">{{ icons.icon('message', size=15) }}</span>
             <div class="ai-msg__body">
               <div class="ai-msg__content chat-bubble--assistant">{{ msg.content_html|safe }}</div>
               {% if msg.context_label %}<div class="ai-msg__meta"><span class="context-label context-label--{{ msg.context_label }}" data-context-label>{{ msg.context_label_text }}</span></div>{% endif %}
@@ -194,7 +194,7 @@
   </section>
 
   <template data-tpl-actions>{{ message_actions() }}</template>
-  <template data-tpl-avatar>{{ icons.icon('sparkles', size=15) }}</template>
+  <template data-tpl-avatar>{{ icons.icon('message', size=15) }}</template>
   <template data-tpl-icon-resource>{{ icons.icon('file-text', size=15) }}</template>
   <template data-tpl-icon-curriculum>{{ icons.icon('layers', size=15) }}</template>
   <template data-tpl-icon-prospectus>{{ icons.icon('book-open', size=15) }}</template>

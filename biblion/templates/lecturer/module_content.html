@@ -16,7 +16,7 @@
       <p>{{ lw.module_meta(module) }}</p>
     </div>
     <div class="hero-actions">
-      <a class="btn btn-secondary btn-sm" href="{{ url_for('ai.assistant', module_id=module.id) }}">{{ icons.icon('sparkles', size=15) }} Ask {{ ai_name }}</a>
+      <a class="btn btn-secondary btn-sm" href="{{ url_for('ai.assistant', module_id=module.id) }}">{{ icons.icon('message', size=15) }} Ask {{ ai_name }}</a>
       <a class="btn btn-secondary btn-sm" href="{{ url_for('lecturer.module_insights', module_id=module.id) }}">{{ icons.icon('bar-chart', size=15) }} Insights</a>
     </div>
   </header>

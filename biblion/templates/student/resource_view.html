@@ -27,7 +27,7 @@
       {% else %}
       <a class="btn btn-primary" href="{{ resource.external_url }}" target="_blank" rel="noopener">{{ icons.icon('external-link', size=16) }} Open link</a>
       {% endif %}
-      <a class="btn btn-secondary" href="{{ url_for('ai.assistant', resource_id=resource.id) }}">{{ icons.icon('sparkles', size=16) }} Ask {{ ai_name }}</a>
+      <a class="btn btn-secondary" href="{{ url_for('ai.assistant', resource_id=resource.id) }}">{{ icons.icon('message', size=16) }} Ask {{ ai_name }}</a>
       <form method="POST" action="{{ url_for('student.save_resource', resource_id=resource.id) }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button class="btn btn-ghost" type="submit" aria-pressed="{{ 'true' if is_saved else 'false' }}">{{ icons.icon('bookmark', size=16) }} {{ 'Saved' if is_saved else 'Save for later' }}</button>

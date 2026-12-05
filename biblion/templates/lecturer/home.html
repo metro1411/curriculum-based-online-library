@@ -83,7 +83,7 @@
         <a class="btn btn-ghost btn-sm" href="{{ home }}#questions">{{ icons.icon('help-circle', size=14) }} Questions{% if s.questions %} <span class="lw-pill">{{ s.questions }}</span>{% endif %}</a>
         <a class="btn btn-ghost btn-sm" href="{{ home }}#announcements">{{ icons.icon('megaphone', size=14) }} Announce</a>
         <a class="btn btn-ghost btn-sm" href="{{ home }}#students">{{ icons.icon('users', size=14) }} Students</a>
-        <a class="btn btn-ghost btn-sm" href="{{ url_for('ai.assistant', module_id=module.id) }}">{{ icons.icon('sparkles', size=14) }} {{ ai_name }}</a>
+        <a class="btn btn-ghost btn-sm" href="{{ url_for('ai.assistant', module_id=module.id) }}">{{ icons.icon('message', size=14) }} {{ ai_name }}</a>
       </div>
     </article>
     {% endfor %}
